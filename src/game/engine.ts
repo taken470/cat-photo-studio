@@ -2,6 +2,21 @@ import { BRANCHES, SHOP, SPECIES, STAFF, TRACKS } from './data'
 import type { Species } from './data'
 import { sfx } from './audio'
 import { bgm } from './bgm'
+import { EventDirector } from './events'
+import { feverLine, spotLine } from './dialogues'
+import { pickAccessoryForCat, type AccessoryId } from './costumes'
+import {
+  MISSIONS_PER_SET,
+  bumpMissions,
+  claimMission,
+  createMissionSave,
+  missionTitle,
+  normalizeMissionSave,
+  reachMission,
+  type MissionContext,
+  type MissionKind,
+  type MissionSave,
+} from './missions'
 
 export const SAVE_KEY = 'cat-photo-studio-tycoon-v1'
 
@@ -28,6 +43,10 @@ export interface SaveState {
   createdAt: number
   savedAt: number
   tutorial: Record<string, boolean>
+  /** 오늘의 사진관 미션 — 3개 세트의 진행도·보상 수령 기록 (missions.ts) */
+  missions: MissionSave
+  /** 여권 퀴즈 정답/오답 수 · 긴급 손님 응대 성공 수 (events.ts) */
+  quiz: { correct: number; wrong: number; urgent: number }
 }
 
 export function defaultState(): SaveState {
@@ -53,6 +72,8 @@ export function defaultState(): SaveState {
     createdAt: now,
     savedAt: now,
     tutorial: {},
+    missions: createMissionSave(1),
+    quiz: { correct: 0, wrong: 0, urgent: 0 },
   }
 }
 
@@ -74,6 +95,17 @@ export function loadState(): SaveState {
     s.zoneLv = Math.min(2, Math.max(0, Number(s.zoneLv) || 0))
     s.decorLv = Math.min(2, Math.max(0, Number(s.decorLv) || 0))
     s.branchLv = Math.min(3, Math.max(0, Number(s.branchLv) || 0))
+    // 미션 진행도는 같은 날 새로고침해도 유지되고, 날이 바뀌면 새 세트가 온다
+    s.missions = normalizeMissionSave(parsed.missions, {
+      branchLv: s.branchLv,
+      dexCount: Object.keys(s.dex).length,
+      speciesTotal: SPECIES.length,
+    })
+    s.quiz = {
+      correct: Math.max(0, Number(parsed.quiz && parsed.quiz.correct) || 0),
+      wrong: Math.max(0, Number(parsed.quiz && parsed.quiz.wrong) || 0),
+      urgent: Math.max(0, Number(parsed.quiz && parsed.quiz.urgent) || 0),
+    }
     return s
   } catch {
     return defaultState()
@@ -146,6 +178,8 @@ export interface Cat {
   seatedAt: number
   patience: number
   photoFlash: number
+  /** 스폰 때 40% 확률로 뽑힌 소품 (12월에는 산타모자·목도리 우선) */
+  accessory: AccessoryId | null
 }
 
 export interface Particle {
@@ -175,6 +209,22 @@ export interface FloatText {
 
 export interface Toast { id: number; title: string; sub?: string }
 
+/** 연속 촬영 콤보 배지에 넘기는 한 번의 촬영 기록 */
+export interface ComboFx {
+  /** 촬영마다 1씩 오르는 일련번호 — App 이 이 값이 바뀌면 배지를 다시 띄운다 */
+  seq: number
+  /** 이번 촬영의 콤보 수 */
+  n: number
+  /** 이번 촬영에 함께 터진 보너스 코인 (0이면 보너스 없음) */
+  bonus: number
+  /** 보너스 비율 (0 / 0.2 / 0.5) */
+  pct: number
+  at: number
+}
+
+/** 도어벨이 겹치지 않도록 두 번 울리는 최소 간격(ms) */
+export const DOORBELL_MIN_MS = 1200
+
 export const SEAT = { x: 303, y: 326 }
 export const DOOR = { x: 42, y: 266 }
 const RETOUCH = { x: 238, y: 500 }
@@ -195,12 +245,28 @@ export class Game {
   shotBeat = 0
   golden: { x: number; y: number; dir: 1 | -1; t: number } | null = null
   toasts: Toast[] = []
+  /** 여권사진 미니 퀴즈 · 긴급 손님 이벤트 */
+  events = new EventDirector({
+    tapValue: () => this.tapValue,
+    muted: () => this.state.muted,
+    photos: () => this.state.photos,
+    grant: (coins, kind) => this.grantEventCoins(coins, kind),
+    toast: (title, sub) => this.pushToast(title, sub),
+    cutFever: (ms) => this.cutFever(ms),
+    record: (kind) => this.recordEvent(kind),
+  })
   /** 셔터 예열 게이지(0~1) — 손님이 없을 때 탭하면 차오른다 */
   warm = 0
   /** 이번에 열 때 지급된 오프라인 방치 보상 */
   offlineReport: OfflineReport | null = null
   /** 연속 촬영 콤보 — 셔터 효과음이 반음씩 올라간다 */
   combo = 0
+  /** 화면에 띄울 콤보 배지의 마지막 기록 (App 이 읽는다) */
+  comboFx: ComboFx | null = null
+  /** 콤보 배지 일련번호 — 값이 바뀔 때마다 App 이 배지를 다시 띄운다 */
+  comboSeq = 0
+  /** 마지막 도어벨 시각 — 스폰이 몰려도 1.2초에 한 번만 울린다 */
+  private lastDoorbellAt = 0
   private lastShotAt = 0
   dirty = false
   lastSave = 0
@@ -212,6 +278,7 @@ export class Game {
     this.offlineReport = this.collectOffline()
     this.seedCats()
     this.applyShopVisuals()
+    this.events.hydrate(this.state.quiz)
     // 저장된 설정을 오디오에 먼저 반영해 둔다 (BGM 은 첫 터치 뒤에 시작된다)
     bgm.setBranch(this.state.branchLv)
     bgm.setMuted(this.state.muted)
@@ -289,7 +356,7 @@ export class Game {
       cat.phase = 'enter'
       cat.path = this.routeFromDoor(0)
       cat.wait = i * 0.5
-      this.say(cat, cat.sp.requests[0], 7000 + i * 1200)
+      this.say(cat, spotLine(cat.sp.id, 'enter'), 7000 + i * 1200)
       this.cats.push(cat)
     }
     // 줄을 미리 세워 두고, 첫 손님은 바로 자리로
@@ -336,6 +403,7 @@ export class Game {
       seatedAt: 0,
       patience: 0,
       photoFlash: 0,
+      accessory: pickAccessoryForCat(),
     }
   }
 
@@ -388,10 +456,101 @@ export class Game {
     this.state.coins += gain
     this.state.totalEarned += gain
     this.dirty = true
+    this.pokeMissions('earn', gain)
     this.floats.push({
       x, y, text: '+' + this.fmt(gain), life: 0, max: kind === 'photo' ? 1.2 : 0.85,
       color: kind === 'photo' ? '#E4762F' : '#B98A4A', size: kind === 'photo' ? 16 : 11,
     })
+    return gain
+  }
+
+  // ---- 오늘의 미션 ---------------------------------------------------------
+
+  /** 미션 롤링에 쓰는 지금 상태 — 지점 단계와 만난 손님 수 */
+  private missionCtx(): MissionContext {
+    return {
+      branchLv: this.state.branchLv,
+      dexCount: Object.keys(this.state.dex).length,
+      speciesTotal: SPECIES.length,
+    }
+  }
+
+  /** 게임 이벤트를 미션 진행도로 옮기고, 이번에 달성한 미션이 있으면 알린다 */
+  private pokeMissions(kind: MissionKind, amount: number, mode: 'add' | 'max' = 'add') {
+    const save = this.state.missions
+    if (!save) return
+    const hit = mode === 'max' ? reachMission(save, kind, amount) : bumpMissions(save, kind, amount)
+    this.dirty = true
+    if (hit.length) {
+      sfx.coin(this.state.muted)
+      this.pushToast(
+        '🎯 미션 달성! ' + missionTitle(hit[0]),
+        `보상 ${this.fmt(hit[0].reward)} 코인 · 미션 알약을 눌러 수령하시오`,
+      )
+    }
+  }
+
+  /** 미션 보상 수령 — 받은 코인을 돌려준다. 세 개를 다 받으면 다음 세트로 바뀐다 */
+  claimMissionReward(id: string): number {
+    if (!this.state.missions) return 0
+    const res = claimMission(this.state.missions, id, this.missionCtx())
+    if (!res) {
+      sfx.deny(this.state.muted)
+      return 0
+    }
+    this.state.coins += res.reward
+    this.state.totalEarned += res.reward
+    if (res.next) this.state.missions = res.next
+    this.dirty = true
+    sfx.levelup(this.state.muted)
+    this.burst(196, 330, 14, 'confetti')
+    this.floats.push({
+      x: 196, y: 316, text: '+' + this.fmt(res.reward) + ' 미션 보상', life: 0, max: 1.4,
+      color: '#E4762F', size: 16,
+    })
+    this.pushToast('미션 보상 수령!', `+${this.fmt(res.reward)} 코인`)
+    if (res.next) {
+      this.pushToast(
+        '새 미션 세트 도착!',
+        `${MISSIONS_PER_SET}가지 미션에 다시 도전해 보시옵소서`,
+      )
+    }
+    this.saveNow()
+    return res.reward
+  }
+
+  // ---- 여권 퀴즈·긴급 손님 (events.ts) -------------------------------------
+
+  /** 이벤트 보상 — 손님 머리 위로 코인·파티클이 튀고 누적 수익에 들어간다 */
+  private grantEventCoins(coins: number, kind: 'quiz-right' | 'quiz-wrong' | 'urgent') {
+    const seat = this.cats.find((c) => c.phase === 'sit')
+    const x = seat ? seat.x : SEAT.x
+    const y = (seat ? seat.y : SEAT.y) - 70
+    this.earn(coins, x, y, 'photo')
+    if (kind === 'quiz-wrong') {
+      this.burst(x, y + 24, 5, 'heart')
+    } else {
+      this.burst(x, y + 20, kind === 'urgent' ? 16 : 9, 'confetti')
+      this.burst(x, y + 8, 7, 'star')
+      sfx.coin(this.state.muted)
+    }
+    this.dirty = true
+  }
+
+  /** 정답·긴급 성공 보너스 — 피버 쿨다운을 앞당긴다 */
+  private cutFever(ms: number) {
+    const now = Date.now()
+    if (this.state.feverReady > now) {
+      this.state.feverReady = Math.max(now, this.state.feverReady - ms)
+      this.dirty = true
+    }
+  }
+
+  private recordEvent(kind: 'correct' | 'wrong' | 'urgent') {
+    if (kind === 'correct') this.state.quiz.correct += 1
+    else if (kind === 'wrong') this.state.quiz.wrong += 1
+    else this.state.quiz.urgent += 1
+    this.dirty = true
   }
 
   say(cat: Cat, text: string, ms: number, force = false) {
@@ -417,16 +576,18 @@ export class Game {
     }
     this.flash = Math.max(this.flash, 0.85)
     // 연속으로 찍을수록 셔터 소리가 반음씩 올라간다
-    sfx.playComboShutter(this.nextCombo(), this.state.muted)
+    const combo = this.nextCombo()
+    sfx.playComboShutter(combo, this.state.muted)
     const sitting = this.cats.find((c) => c.phase === 'sit')
     this.burst(x, y - 4, 3, 'sparkle')
     if (sitting) {
-      this.takePhoto(sitting, 1)
+      const value = this.takePhoto(sitting, 1)
+      this.awardCombo(combo, value, x, y)
     } else {
       // 손님이 없어도 셔터 예열 게이지가 차오른다 — 게이지가 가득 차면 보너스 한 장
       this.warm = Math.min(1, this.warm + 0.34)
       sfx.playWarmup(this.warm, this.state.muted)
-      this.earn(this.tapValue, x, y - 10, 'tap')
+      const gain = this.earn(this.tapValue, x, y - 10, 'tap')
       this.burst(x, y - 8, 2, 'coin')
       this.floats.push({
         x: SEAT.x, y: SEAT.y - 16,
@@ -440,18 +601,45 @@ export class Game {
         this.pushToast('셔터 예열 완료!', '다음 손님은 예열된 셔터로 바로 찰칵')
       }
       const q = this.cats.find((c) => c.phase === 'queue' || c.phase === 'enter')
-      if (q) this.say(q, q.sp.requests[0], 1800)
+      if (q) this.say(q, spotLine(q.sp.id, 'queue'), 1800)
+      this.awardCombo(combo, gain, x, y)
     }
   }
 
-  takePhoto(cat: Cat, ratio = 1) {
+  /**
+   * 콤보 배지 기록 + 5·10콤보 보너스.
+   * 5콤보마다 이번 촬영값의 20%(10콤보부터 50%)를 코인으로 더 주고,
+   * 화면에는 `🔥 N COMBO!` 배지가 뜬다(App.tsx ComboBadge).
+   */
+  private awardCombo(combo: number, base: number, x: number, y: number) {
+    const pct = combo >= 10 ? 0.5 : combo >= 5 ? 0.2 : 0
+    let bonus = 0
+    if (pct > 0 && combo % 5 === 0) {
+      bonus = Math.max(1, Math.round(base * pct))
+      this.state.coins += bonus
+      this.state.totalEarned += bonus
+      this.dirty = true
+      this.floats.push({
+        x, y: y - 30, text: `콤보 보너스 +${this.fmt(bonus)}`, life: 0, max: 1.2,
+        color: '#E4762F', size: 13,
+      })
+      this.burst(x, y - 22, 8, 'coin')
+      sfx.coin(this.state.muted)
+    }
+    this.comboSeq += 1
+    this.comboFx = { seq: this.comboSeq, n: combo, bonus, pct, at: Date.now() }
+    this.pokeMissions('combo', combo, 'max')
+  }
+
+  takePhoto(cat: Cat, ratio = 1): number {
     const value = Math.round(this.photoValue(cat.sp) * ratio)
     cat.happy = 1.8
     cat.photoFlash = 1
-    this.say(cat, ratio < 1 ? '혼자 셀카로 찍었다냥' : '찰칵! 잘 나왔다냥', 1700, true)
+    this.say(cat, ratio < 1 ? '혼자 셀카로 찍었다냥' : spotLine(cat.sp.id, 'shoot'), 1700, true)
     this.earn(value, cat.x, cat.y - 60, 'photo')
     this.state.photos += 1
     this.dirty = true
+    this.pokeMissions('shots', 1)
     this.flash = Math.max(this.flash, 0.95)
     this.burst(cat.x, cat.y - 48, 6, 'heart')
     this.burst(cat.x, cat.y - 42, 5, 'star')
@@ -463,6 +651,7 @@ export class Game {
       this.earn(bonus, cat.x + 12, cat.y - 74, 'photo')
       this.pushToast('도감 신규 등록! ' + cat.sp.name, '+' + this.fmt(bonus) + ' 코인 보상 · ' + cat.sp.dexNote)
       sfx.levelup(this.state.muted)
+      this.pokeMissions('species', 1)
     } else {
       entry.count += 1
     }
@@ -475,12 +664,13 @@ export class Game {
     this.shootTimer = this.state.staff.shooter ? 1.9 : 0
     this.dirty = true
     this.advanceQueue()
+    return value
   }
 
   /** 이번 촬영의 콤보 번호(1부터) — COMBO_WINDOW_MS 안에 이어 찍으면 올라간다 */
   private nextCombo(): number {
     const now = Date.now()
-    this.combo = now - this.lastShotAt <= COMBO_WINDOW_MS ? Math.min(9, this.combo + 1) : 1
+    this.combo = now - this.lastShotAt <= COMBO_WINDOW_MS ? Math.min(30, this.combo + 1) : 1
     this.lastShotAt = now
     return this.combo
   }
@@ -493,7 +683,7 @@ export class Game {
       waiting.phase = 'toSeat'
       waiting.path = [{ x: 210, y: 520 }, { x: 322, y: 504 }, { x: 330, y: 404 }, { x: SEAT.x, y: SEAT.y }]
       waiting.slot = -1
-      this.say(waiting, waiting.sp.requests[0], 2200, true)
+      this.say(waiting, spotLine(waiting.sp.id, 'queue'), 2200, true)
       this.renumberQueue()
     }
   }
@@ -544,6 +734,7 @@ export class Game {
     this.flash = Math.max(this.flash, 0.5)
     sfx.upgrade(s.muted)
     this.burst(200, 340, 12, 'confetti')
+    this.pokeMissions('upgrade', 1)
     return true
   }
 
@@ -596,6 +787,9 @@ export class Game {
     sfx.fever(this.state.muted)
     this.pushToast('바이럴 대박! 30초간 수익 2배', '지금은 찰칵찰칵 쏟아붓는 시간이옵니다')
     this.burst(200, 330, 26, 'confetti')
+    this.pokeMissions('fever', 1)
+    const fan = this.cats.find((c) => c.phase === 'sit') || this.cats[0]
+    if (fan) this.say(fan, feverLine(), 2600, true)
     return true
   }
 
@@ -621,6 +815,10 @@ export class Game {
     this.golden = null
     this.warm = 0
     this.combo = 0
+    this.comboFx = null
+    this.comboSeq = 0
+    this.lastDoorbellAt = 0
+    this.events.reset()
     this.offlineReport = null
     this.spawnTimer = 0.4
     this.seedCats()
@@ -672,6 +870,7 @@ export class Game {
 
   update(dt: number) {
     this.time += dt
+    this.events.update(dt)
     const now = Date.now()
     const s = this.state
     this.flash = Math.max(0, this.flash - dt * 3.2)
@@ -692,10 +891,14 @@ export class Game {
       const cat = this.makeCat()
       cat.path = this.routeFromDoor(cat.slot)
       if (Math.random() < 0.7) {
-        this.say(cat, cat.sp.requests[Math.floor(Math.random() * cat.sp.requests.length)], 3200)
+        this.say(cat, spotLine(cat.sp.id, 'enter'), 3200)
       }
       this.cats.push(cat)
-      sfx.playDoorbell(s.muted)
+      // 도어벨 스로틸 — 3호점+접수냥처럼 손님이 몰릴 때 딩동이 겹치지 않게 1.2초에 한 번만
+      if (now - this.lastDoorbellAt >= DOORBELL_MIN_MS) {
+        this.lastDoorbellAt = now
+        sfx.playDoorbell(s.muted)
+      }
       if (Math.random() < 0.3) sfx.meow(s.muted)
       const base = 2.35 - s.branchLv * 0.22
       this.spawnTimer = Math.max(1.1, base) * (s.staff.recep ? 0.62 : 1) * (0.8 + Math.random() * 0.5)
@@ -829,13 +1032,14 @@ export class Game {
       cat.seatedAt = now
       cat.patience = 0
       sfx.playPurr(this.state.muted)
-      this.say(cat, cat.sp.requests[0], 2400, true)
+      this.say(cat, spotLine(cat.sp.id, 'seat'), 2400, true)
       return
     }
     if (cat.phase === 'toRetouch') {
       cat.phase = 'retouch'
       cat.wait = 0.8
       cat.facing = 1
+      this.say(cat, spotLine(cat.sp.id, 'retouch'), 2400)
       sfx.playRetouch(this.state.muted)
       return
     }
@@ -843,6 +1047,7 @@ export class Game {
       cat.phase = 'print'
       cat.wait = 0.75
       cat.facing = 1
+      this.say(cat, spotLine(cat.sp.id, 'print'), 2400)
       sfx.playPrint(this.state.muted)
       return
     }

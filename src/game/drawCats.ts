@@ -1,4 +1,5 @@
 import type { Species } from './data'
+import { drawCatAccessory, type AccessoryId } from './costumes'
 
 export type Pose = 'walk' | 'stand' | 'sit' | 'photo'
 
@@ -12,6 +13,8 @@ export interface CatDrawOpts {
   happy?: boolean
   role?: 'recep' | 'shooter' | 'retouch' | 'print' | 'golden'
   alpha?: number
+  /** 손님 소품(나비넥타이·리본·안경·베레모·산타모자·목도리) — 없으면 맨얼굴 */
+  accessory?: AccessoryId | null
 }
 
 const TAU = Math.PI * 2
@@ -276,11 +279,11 @@ export function drawCat(ctx: CanvasRenderingContext2D, o: CatDrawOpts) {
     }
   }
 
-  // blush
-  ctx.fillStyle = 'rgba(244, 150, 150, 0.35)'
-  ell(ctx, -8.8, headY + 4.6, 2.6, 1.7)
+  // blush — 촬영 직후(happy)에는 한결 진하게 발그레
+  ctx.fillStyle = happy ? 'rgba(244, 142, 146, 0.55)' : 'rgba(244, 150, 150, 0.35)'
+  ell(ctx, -8.8, headY + 4.6, happy ? 3.1 : 2.6, happy ? 2.0 : 1.7)
   ctx.fill()
-  ell(ctx, 8.8, headY + 4.6, 2.6, 1.7)
+  ell(ctx, 8.8, headY + 4.6, happy ? 3.1 : 2.6, happy ? 2.0 : 1.7)
   ctx.fill()
 
   // nose + mouth
@@ -422,6 +425,11 @@ export function drawCat(ctx: CanvasRenderingContext2D, o: CatDrawOpts) {
     ctx.rotate(0.18)
     ctx.fillRect(-2.6, -3.4, 5.2, 4.4)
     ctx.restore()
+  }
+
+  // 손님 소품 — 머리·턱·목 좌표(headY, headR)를 그대로 넘겨 정확히 붙인다
+  if (o.accessory) {
+    drawCatAccessory(ctx, { id: o.accessory, headY, headR, pose, t })
   }
 
   ctx.restore()

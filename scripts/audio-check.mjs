@@ -37,6 +37,18 @@ const ctx = await browser.newContext({
   locale: 'ko-KR',
 })
 const page = await ctx.newPage()
+
+// 45~75초 간격 이벤트(퀴즈·긴급 손님)가 검사 도중 화면을 가리지 않게 잠시 멈춘다.
+// 이벤트 자체는 scripts/events-check.mjs 가 전수 검사한다.
+await page.addInitScript(() => {
+  const timer = setInterval(() => {
+    const w = window
+    if (w.__catStudio && w.__catStudio.events) {
+      w.__catStudio.events.update = () => {}
+      clearInterval(timer)
+    }
+  }, 30)
+})
 const errors = []
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -87,6 +99,20 @@ await tapScene()
 await page.waitForTimeout(120)
 const t2 = await osc()
 ok('탭 효과음(콤보 셔터) 발생', t2 - t1 >= 1, `+${t2 - t1}개`)
+
+// 연속 탭 → 콤보 배지·보너스 코인이 콤보 셔터 소리와 함께 연동되는지
+const comboRun = await page.evaluate(async () => {
+  const g = window.__catStudio
+  g.combo = 0
+  const before = window.__audio.osc
+  for (let i = 0; i < 5; i++) {
+    g.tapScene(190, 420)
+    await new Promise((r) => setTimeout(r, 120))
+  }
+  return { fx: g.comboFx, made: window.__audio.osc - before }
+})
+ok('5콤보에 보너스 코인 지급', !!comboRun.fx && comboRun.fx.n === 5 && comboRun.fx.bonus > 0 && comboRun.fx.pct === 0.2, JSON.stringify(comboRun.fx))
+ok('연타마다 콤보 셔터 효과음', comboRun.made >= 8, `+${comboRun.made}개`)
 
 // 설정 패널 — 볼륨·BGM·효과음 토글
 await page.click('[data-testid="dock-branch"]')

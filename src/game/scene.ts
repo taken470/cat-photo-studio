@@ -1,4 +1,5 @@
 import { drawCat } from './drawCats'
+import { drawSnowfall, drawWinterDecor } from './costumes'
 import { Game, SEAT, queueSlot, type Cat } from './engine'
 import { BRANCHES, SPECIES, speciesById } from './data'
 
@@ -941,6 +942,56 @@ function drawPrinter(ctx: CanvasRenderingContext2D, g: Game, t: number) {
   ctx.fillStyle = '#FFFDF6'
   rr(ctx, x + 62, y + 16, 14, 8, 2)
   ctx.fill()
+
+  // 인화기에서 사진이 톡 튀어나오는 순간 — 방금 인화한 손님이 있을 때만
+  const printing = g.cats.find((c) => c.phase === 'print')
+  if (printing) {
+    const p = Math.max(0, Math.min(1, 1 - printing.wait / 0.75))
+    // 0.6 지점에서 살짝 바운스하는 스프링
+    const bounce = p < 0.6 ? p / 0.6 : 1 + Math.sin((p - 0.6) * Math.PI * 3.4) * 0.16 * (1 - p)
+    ctx.save()
+    ctx.translate(x + 30, y + 6 - 12 * bounce)
+    ctx.rotate(-0.06 + bounce * 0.14)
+    // 작은 사진 한 장 — 백지 위에 얼굴과 색 띠
+    ctx.fillStyle = 'rgba(120, 88, 58, 0.12)'
+    rr(ctx, -8.4, 0.6, 18, 22, 1.6)
+    ctx.fill()
+    ctx.fillStyle = '#FFFDF6'
+    rr(ctx, -9, 0, 18, 22, 1.6)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(150, 150, 150, 0.35)'
+    ctx.lineWidth = 0.6
+    ctx.stroke()
+    ctx.fillStyle = printing.sp.fur
+    ell(ctx, -0.4, 8.4, 4.6, 4.2)
+    ctx.fill()
+    ctx.fillStyle = printing.sp.furDark
+    ell(ctx, -0.4, 12.8, 5.4, 2.8)
+    ctx.fill()
+    ctx.fillStyle = '#E8C9A8'
+    ctx.fillRect(-6.6, 17.4, 12.4, 2.4)
+    ctx.restore()
+    // 톡! 하고 튀는 방사형 반짝임 + 작은 먼지
+    const popA = Math.max(0, 1 - Math.abs(p - 0.62) * 3.4)
+    if (popA > 0.02) {
+      ctx.save()
+      ctx.globalAlpha = popA
+      ctx.strokeStyle = '#F7D06B'
+      ctx.lineWidth = 1.1
+      ctx.lineCap = 'round'
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i - 2) * 0.42
+        const r0 = 11 + popA * 3
+        const r1 = r0 + 4 + popA * 3
+        ctx.beginPath()
+        ctx.moveTo(x + 30 + Math.cos(a) * r0 * 0.7, y + 2 + Math.sin(a) * r0 * 0.5)
+        ctx.lineTo(x + 30 + Math.cos(a) * r1 * 0.7, y + 2 + Math.sin(a) * r1 * 0.5)
+        ctx.stroke()
+      }
+      star(ctx, x + 42, y - 4, 3.4 * popA + 1.2, '#FFF3C6', p * 3)
+      ctx.restore()
+    }
+  }
 }
 
 function drawCameraRig(ctx: CanvasRenderingContext2D, g: Game) {
@@ -1817,6 +1868,8 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, w: number, h: num
   drawClock(ctx, t)
   drawHangingPlant(ctx, t)
   if (s.decorLv >= 2) drawGarland(ctx, t)
+  // 12월 겨울 장식: 벽면 미니 리스 + (꾸미기 1단계 이상) 문 옆 미니 트리
+  drawWinterDecor(ctx, { t, decorLv: s.decorLv })
   drawDoor(ctx, g, t)
 
   drawLights(ctx, g, t)
@@ -1872,6 +1925,9 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, w: number, h: num
 
   drawForeground(ctx, g, yMax)
 
+  // 12월 눈송이 — 가구·손님을 가리지 않도록 아주 옅은 앞 레이어
+  drawSnowfall(ctx, { t, height: yMax })
+
   drawParticles(ctx, g)
   drawFloats(ctx, g)
 
@@ -1910,6 +1966,7 @@ function drawCustomer(ctx: CanvasRenderingContext2D, g: Game, cat: Cat) {
     pose,
     blink: cat.blink,
     happy: cat.happy > 0,
+    accessory: cat.accessory,
   })
   if (cat.phase === 'sit') {
     // soft spotlight on the photo stool
@@ -1940,12 +1997,44 @@ function drawCustomer(ctx: CanvasRenderingContext2D, g: Game, cat: Cat) {
     ctx.restore()
   }
 
-  // happy hearts around head when photographed
-  if (cat.happy > 0) {
+  // happy hearts around head when photographed — 하트 팡팡 + 볼 발그레
+  if (cat.happy > 0 || cat.photoFlash > 0) {
+    const k = cat.scale
+    const fade = Math.min(1, Math.max(cat.happy / 1.8, cat.photoFlash))
     const a = 1 - Math.min(1, cat.happy / 1.8)
+    ctx.save()
     ctx.globalAlpha = 1 - a
-    heart(ctx, -16 * cat.scale, -62 * cat.scale, 6, '#F5818F', -0.3)
-    heart(ctx, 15 * cat.scale, -66 * cat.scale, 4.5, '#F7A6B0', 0.4)
+    heart(ctx, -16 * k, -62 * k, 6, '#F5818F', -0.3)
+    heart(ctx, 15 * k, -66 * k, 4.5, '#F7A6B0', 0.4)
+    // 세 번째·네 번째 하트는 말풍선 아래 양 옆에서 통통 뛰어오른다
+    const wob = Math.sin(g.time * 7.5) * 1.6
+    heart(ctx, -19 * k + wob, -50 * k - a * 6, 4.4, '#F7A6B0', 0.7)
+    heart(ctx, 18 * k - wob, -54 * k - a * 8, 3.8, '#FBC3CB', -0.5)
+    ctx.restore()
+
+    // 양 볼이 분홍으로 물드는 '발그레' — 촬영 직후 잠깐
+    if (fade > 0.06) {
+      ctx.save()
+      ctx.globalAlpha = 0.55 * fade
+      ctx.fillStyle = '#F79BA8'
+      ell(ctx, -8.6 * k, -30 * k, 3.6 * k, 2.3 * k)
+      ctx.fill()
+      ell(ctx, 8.6 * k, -30 * k, 3.6 * k, 2.3 * k)
+      ctx.fill()
+      ctx.restore()
+    }
+
+    // 얼굴 바깥으로 톡 하고 퍼지는 반짝 링
+    if (cat.photoFlash > 0.15) {
+      ctx.save()
+      ctx.globalAlpha = 0.6 * cat.photoFlash
+      ctx.strokeStyle = '#FFF6D8'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.ellipse(0, -34 * k, (22 + (1 - cat.photoFlash) * 16) * k, (20 + (1 - cat.photoFlash) * 14) * k, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+    }
   }
   ctx.restore()
 }

@@ -18,6 +18,18 @@ const ctx = await browser.newContext({
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Mobile Safari/537.36',
 })
 const page = await ctx.newPage()
+
+// 45~75초 간격 이벤트(퀴즈·긴급 손님)가 검사 도중 화면을 가리지 않게 잠시 멈춘다.
+// 이벤트 자체는 scripts/events-check.mjs 가 전수 검사한다.
+await page.addInitScript(() => {
+  const timer = setInterval(() => {
+    const w = window
+    if (w.__catStudio && w.__catStudio.events) {
+      w.__catStudio.events.update = () => {}
+      clearInterval(timer)
+    }
+  }, 30)
+})
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
 page.on('requestfailed', (r) => errors.push('requestfailed: ' + r.url()))
@@ -30,6 +42,11 @@ const st = () => page.evaluate(() => {
     staff: s.staff, dex: Object.keys(s.dex), shop: s.shop, shopOwned: s.shopOwned, muted: s.muted, fever: g.isFever,
     cats: g.cats.length, spawns: s.spawned, branchLv: s.branchLv, feverReady: s.feverReady,
     warm: g.warm, earlyBonus: g.earlyBonus, offline: g.offlineReport,
+    missions: s.missions ? s.missions.missions.map((m) => ({ kind: m.kind, goal: m.goal, progress: m.progress, reward: m.reward, claimed: m.claimed })) : [],
+    missionRound: s.missions ? s.missions.round : 0,
+    missionClaimed: s.missions ? s.missions.claimedCount : 0,
+    combo: g.combo, comboFx: g.comboFx,
+    accessories: g.cats.map((c) => c.accessory).filter(Boolean).length,
   }
 })
 const closeSheet = async () => {
@@ -144,6 +161,8 @@ for (let i = 0; i < 40 && (await page.evaluate(() => window.__catStudio.state.ph
   await page.waitForTimeout(420)
 }
 const beforeUp = await st()
+// UI 는 0.16초마다 다시 그려진다 — 세 장을 채운 직후 한 번만 기다려 안내 배지가 사라진 것을 본다
+await page.waitForTimeout(260)
 ok('the onboarding badge retires after three photos', beforeUp.photos >= 3 && (await page.locator('[data-testid="onboarding-badge"]').count()) === 0, 'photos=' + beforeUp.photos)
 ok('the upgrade tab hints once the first upgrade is affordable', (await page.locator('[data-testid="up-hint"]').count()) > 0)
 await page.getByTestId('dock-up').click()
@@ -229,6 +248,120 @@ await page.waitForTimeout(400)
 const feverCool = (await page.getByTestId('fever').innerText()).replace(/\s+/g, ' ')
 ok('the fever cooldown reads 대기 N초', /대기\s*\d+초/.test(feverCool), feverCool)
 
+// ---- 오늘의 미션 ---------------------------------------------------------
+const ms0 = await st()
+ok('a fresh day seeds three missions', ms0.missions.length === 3, JSON.stringify(ms0.missions.map((m) => m.kind)))
+ok('the photo mission is always one of them', ms0.missions.some((m) => m.kind === 'shots'), ms0.missions.map((m) => m.kind).join(','))
+ok('the missions are all different', new Set(ms0.missions.map((m) => m.kind)).size === 3)
+const pillText = (await page.getByTestId('mission-pill').innerText()).replace(/\s+/g, ' ')
+ok('the mission pill sits above the dock', await page.getByTestId('mission-pill').isVisible() && /미션\s*\d\/3/.test(pillText), pillText)
+const pillBox = await page.getByTestId('mission-pill').boundingBox()
+const dockBox = await page.locator('.dock').boundingBox()
+ok('the mission pill does not cover the dock', !!pillBox && !!dockBox && pillBox.y + pillBox.height <= dockBox.y + 1, JSON.stringify({ pillBottom: pillBox && Math.round(pillBox.y + pillBox.height), dockTop: dockBox && Math.round(dockBox.y) }))
+
+await page.getByTestId('mission-pill').click()
+await page.waitForTimeout(360)
+ok('the mission sheet lists the three missions', (await page.locator('[data-testid="mission-card"]').count()) === 3)
+for (const m of ms0.missions) {
+  ok(`the mission sheet has the ${m.kind} card`, (await page.locator(`[data-testid="mission-card"][data-kind="${m.kind}"]`).count()) === 1)
+}
+const cardText = (await page.locator('[data-testid="mission-card"]').first().innerText()).replace(/\s+/g, ' ')
+ok('mission cards show progress and the coin reward', /\d+\s*\/\s*\d+/.test(cardText) && /\+[\d,]+\s*코인/.test(cardText), cardText)
+await page.screenshot({ path: `${prefix}-missions.png` })
+await closeSheet()
+
+// 사진 미션을 실제 촬영으로 달성한다 (목표가 이미 찼으면 그대로 수령)
+const shotsGoal = await page.evaluate(() => {
+  const g = window.__catStudio
+  const m = g.state.missions.missions.find((x) => x.kind === 'shots')
+  return { goal: m.goal, progress: m.progress, reward: m.reward }
+})
+for (let i = 0; i < 24; i++) {
+  const now = await page.evaluate(() => {
+    const g = window.__catStudio
+    const m = g.state.missions.missions.find((x) => x.kind === 'shots')
+    return m ? m.progress : 0
+  })
+  if (now >= shotsGoal.goal) break
+  await page.evaluate(() => {
+    const g = window.__catStudio
+    let cat = g.cats.find((c) => c.phase === 'sit')
+    if (!cat) {
+      cat = g.cats.find((c) => c.phase === 'queue') || g.cats[0]
+      if (cat) { cat.phase = 'sit'; cat.path = []; cat.x = 303; cat.y = 326; cat.patience = 0 }
+    }
+  })
+  await page.mouse.click(196, 430)
+  await page.waitForTimeout(300)
+}
+const shotsDone = await page.evaluate(() => {
+  const g = window.__catStudio
+  const m = g.state.missions.missions.find((x) => x.kind === 'shots')
+  return { goal: m.goal, progress: m.progress, reward: m.reward, claimed: m.claimed }
+})
+ok('taking photos fills the photo mission', shotsDone.progress >= shotsDone.goal, JSON.stringify(shotsDone))
+ok('the pill turns green when a reward is waiting', (await page.getByTestId('mission-pill').getAttribute('data-claimable')) !== '0', await page.getByTestId('mission-pill').getAttribute('data-claimable'))
+
+await page.getByTestId('mission-pill').click()
+await page.waitForTimeout(320)
+const claimBtn = page.locator('[data-testid="mission-card"][data-kind="shots"] [data-testid="mission-claim"]')
+ok('the completed mission offers 보상 받기', (await claimBtn.count()) === 1 && !(await claimBtn.isDisabled()))
+const coinsBeforeClaim = (await st()).coins
+await claimBtn.click()
+await page.waitForTimeout(450)
+const afterClaim = await st()
+const shotsAfter = afterClaim.missions.find((m) => m.kind === 'shots')
+ok('claiming pays the mission coin reward', afterClaim.coins >= coinsBeforeClaim + shotsDone.reward, `${coinsBeforeClaim} + ${shotsDone.reward} -> ${afterClaim.coins}`)
+ok('the mission is stamped as collected', !!shotsAfter && shotsAfter.claimed === true && afterClaim.missionClaimed === 1, JSON.stringify(shotsAfter))
+ok('the claim button is replaced by the 수령 완료 stamp', (await page.locator('[data-testid="mission-card"][data-kind="shots"] [data-testid="mission-claimed"]').count()) === 1)
+
+// 나머지 두 미션은 진행도를 채운 뒤 실제 버튼으로 수령한다
+await page.evaluate(() => {
+  const g = window.__catStudio
+  for (const m of g.state.missions.missions) if (!m.claimed) m.progress = m.goal
+})
+await page.waitForTimeout(320)
+let claimedNow = 0
+for (let i = 0; i < 4; i++) {
+  const btn = page.locator('[data-testid="mission-claim"]:not([disabled])').first()
+  if ((await btn.count()) === 0) break
+  await btn.click()
+  await page.waitForTimeout(420)
+  claimedNow++
+}
+const rolled = await st()
+ok('collecting every mission rolls the next set', rolled.missionRound === ms0.missionRound + 1 && rolled.missionClaimed === 0 && rolled.missions.length === 3 && rolled.missions.every((m) => !m.claimed && m.goal > 0 && m.progress < m.goal), JSON.stringify({ round: rolled.missionRound, claimed: rolled.missionClaimed, missions: rolled.missions }))
+ok('the new set is announced to the player', /새 미션 세트/.test((await page.locator('.toast').allTextContents()).join(' | ')), (await page.locator('.toast').allTextContents()).join(' | '))
+ok('the new set is a fresh three missions', rolled.missions.length === 3 && new Set(rolled.missions.map((m) => m.kind)).size === 3)
+await page.screenshot({ path: `${prefix}-missions-new.png` })
+await closeSheet()
+
+// ---- 연속 탭 콤보 ---------------------------------------------------------
+await page.evaluate(() => { window.__catStudio.combo = 0 })
+for (let i = 0; i < 5; i++) {
+  await page.mouse.click(196, 430)
+  await page.waitForTimeout(170)
+}
+await page.waitForTimeout(120)
+const badge = page.getByTestId('combo-badge')
+ok('five quick shots raise the combo badge', await badge.isVisible())
+const badgeText = (await badge.innerText()).replace(/\s+/g, ' ')
+ok('the badge counts the combo', /5\s*COMBO/.test(badgeText), badgeText)
+ok('the 5-combo bonus badge is shown', await page.getByTestId('combo-bonus').isVisible(), await page.getByTestId('combo-bonus').innerText().catch(() => ''))
+const fx5 = await page.evaluate(() => window.__catStudio.comboFx)
+ok('five combos pay a 20% bonus', !!fx5 && fx5.n === 5 && fx5.bonus > 0 && Math.abs(fx5.pct - 0.2) < 1e-9, JSON.stringify(fx5))
+await page.screenshot({ path: `${prefix}-combo.png` })
+for (let i = 0; i < 5; i++) {
+  await page.mouse.click(196, 430)
+  await page.waitForTimeout(170)
+}
+await page.waitForTimeout(120)
+const fx10 = await page.evaluate(() => window.__catStudio.comboFx)
+ok('ten combos pay the 50% bonus', !!fx10 && fx10.n === 10 && fx10.bonus > 0 && Math.abs(fx10.pct - 0.5) < 1e-9, JSON.stringify(fx10))
+ok('the badge moves on to 10 COMBO', /10\s*COMBO/.test((await badge.innerText()).replace(/\s+/g, ' ')))
+await page.waitForTimeout(1800)
+ok('the combo badge fades away on its own', (await page.locator('[data-testid="combo-badge"]').count()) === 0)
+
 // ---- empty-stool tap feedback --------------------------------------------
 const warm = await page.evaluate(() => {
   const g = window.__catStudio
@@ -250,6 +383,10 @@ ok('coins survive a reload', s6.coins >= beforeReload.coins, `${beforeReload.coi
 ok('upgrades and staff survive a reload', s6.camLv === beforeReload.camLv && s6.staff.shooter === true, 'camLv=' + s6.camLv)
 ok('the dex survives a reload', s6.dex.length >= beforeReload.dex.length, s6.dex.join(','))
 ok('the shop trial survives a reload', s6.shopOwned.pass === true)
+const progressSum = (r) => r.missions.reduce((n, m) => n + m.progress, 0)
+ok('mission progress survives a reload', s6.missionRound === beforeReload.missionRound && progressSum(s6) >= progressSum(beforeReload), `round ${beforeReload.missionRound}->${s6.missionRound}, progress ${progressSum(beforeReload)}->${progressSum(s6)}`)
+const savedMissions = JSON.parse(savedRaw || '{}').missions
+ok('the mission set is written to localStorage', !!savedMissions && Array.isArray(savedMissions.missions) && savedMissions.missions.length === 3, JSON.stringify(savedMissions && savedMissions.missions.map((m) => [m.kind, m.progress, m.goal])))
 await page.screenshot({ path: `${prefix}-reload.png` })
 
 // ---- branch sheet --------------------------------------------------------
@@ -294,6 +431,36 @@ ok('the offline payout is paid only once', (await page.locator('[data-testid="of
 // final hero shot
 await page.waitForTimeout(3500)
 await page.screenshot({ path: `${prefix}-final.png` })
+
+// ---- 도어벨 스로틀 ---------------------------------------------------------
+// 3호점+접수냥처럼 스폰이 몰려도 도어벨이 1.2초에 한 번만 울리는지.
+// 25번 강제 스폰을 두 번(사이 1.4초) 돌려 실제 호출 시각의 간격을 잰다.
+const bell = await page.evaluate(async () => {
+  const g = window.__catStudio
+  const sfxObj = window.__catStudioAudio.sfx
+  const times = []
+  const orig = sfxObj.playDoorbell.bind(sfxObj)
+  sfxObj.playDoorbell = () => { times.push(Date.now()) }
+  const spawned0 = g.state.spawned
+  // 3.4초 동안 손님을 계속 밀어 넣어(약 1000명) 도어벨이 몇 번 울리는지 잰다
+  const end = Date.now() + 3400
+  while (Date.now() < end) {
+    for (let i = 0; i < 6; i++) {
+      g.cats = []
+      g.spawnTimer = 0
+      g.update(0.02)
+    }
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  sfxObj.playDoorbell = orig
+  return { times, spawned: g.state.spawned - spawned0 }
+})
+const bellGaps = bell.times.slice(1).map((t, i) => t - bell.times[i])
+ok(
+  'the doorbell is throttled to one ring every 1.2s',
+  bell.spawned >= 50 && bell.times.length >= 2 && bell.times.length <= 5 && bellGaps.every((g) => g >= 1150),
+  JSON.stringify({ spawned: bell.spawned, calls: bell.times.length, gaps: bellGaps }),
+)
 
 const layout = await page.evaluate(() => {
   const dock = document.querySelector('.dock').getBoundingClientRect()

@@ -18,6 +18,18 @@ async function run(tag, viewport, { shot } = {}) {
     locale: 'ko-KR',
   })
   const page = await ctx.newPage()
+
+  // 45~75초 간격 이벤트(퀴즈·긴급 손님)가 검사 도중 화면을 가리지 않게 잠시 멈춘다.
+  // 이벤트 자체는 scripts/events-check.mjs 가 전수 검사한다.
+  await page.addInitScript(() => {
+    const timer = setInterval(() => {
+      const w = window
+      if (w.__catStudio && w.__catStudio.events) {
+        w.__catStudio.events.update = () => {}
+        clearInterval(timer)
+      }
+    }, 30)
+  })
   const errors = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -136,6 +148,23 @@ async function run(tag, viewport, { shot } = {}) {
     await page.waitForTimeout(260)
   }
   ok(`[${tag}] all five dock panels open`, opened === panels.length, 'opened=' + opened)
+
+  // 오늘의 미션 알약·시트와 콤보 배지 — 모바일과 같은 UI가 PC·태블릿에서도 뜨는지
+  ok(`[${tag}] the mission pill is visible`, await page.getByTestId('mission-pill').isVisible())
+  await page.getByTestId('mission-pill').click()
+  await page.waitForTimeout(340)
+  ok(`[${tag}] the mission sheet lists three missions`, (await page.locator('[data-testid="mission-card"]').count()) === 3)
+  await page.screenshot({ path: `${prefix}-missions-${tag.split(' ')[0]}.png` })
+  await page.locator('.mission-sheet .sheet-head button').click()
+  await page.waitForTimeout(280)
+  await page.evaluate(() => { window.__catStudio.combo = 0 })
+  for (let i = 0; i < 5; i++) {
+    await page.mouse.click(clickPoint.x, clickPoint.y)
+    await page.waitForTimeout(160)
+  }
+  await page.waitForTimeout(120)
+  const comboText = (await page.getByTestId('combo-badge').innerText().catch(() => '')).replace(/\s+/g, ' ')
+  ok(`[${tag}] five quick clicks raise the combo badge`, /5\s*COMBO/.test(comboText), comboText)
 
   const layout = await page.evaluate(() => {
     const dock = document.querySelector('.dock').getBoundingClientRect()

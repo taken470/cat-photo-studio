@@ -5,6 +5,11 @@ import { render, toScenePoint } from './game/scene'
 import { drawCat } from './game/drawCats'
 import { bgm } from './game/bgm'
 import { audioConfig, setAudioConfig, unlockAudio } from './game/audio'
+import { missionStatus } from './game/missions'
+import { EVENT_TUNING } from './game/events'
+import MissionPill from './ui/MissionPill'
+import MissionSheet from './ui/MissionSheet'
+import ComboBadge from './ui/ComboBadge'
 import './styles.css'
 
 type Panel = 'dex' | 'staff' | 'up' | 'shop' | 'branch' | null
@@ -100,6 +105,7 @@ export default function App() {
   const seenToasts = useRef(0)
   const [confirmReset, setConfirmReset] = useState(false)
   const [offline, setOffline] = useState(() => game.offlineReport)
+  const [missionOpen, setMissionOpen] = useState(false)
 
   // main loop
   useEffect(() => {
@@ -208,6 +214,8 @@ export default function App() {
 
   const s = game.state
   const dexCount = Object.keys(s.dex).length
+  const missions = s.missions
+  const mStatus = missionStatus(missions)
   const fever = game.isFever
   const feverCd = game.feverCooldown()
   const nextBranch = game.nextBranch()
@@ -273,6 +281,8 @@ export default function App() {
 
         {fever && <div className="fever-ribbon">바이럴 대박 · 수익 2배</div>}
 
+        <ComboBadge fx={game.comboFx} />
+
         <div className="toasts">
           {toasts.map((t) => (
             <div className="toast" key={t.id}>
@@ -291,6 +301,13 @@ export default function App() {
             </span>
           </div>
         )}
+
+        <MissionPill
+          done={mStatus.done}
+          total={missions.missions.length}
+          claimable={mStatus.claimable}
+          onOpen={() => setMissionOpen(true)}
+        />
 
         <nav className="dock">
           {DOCK.map((d) => (
@@ -314,8 +331,7 @@ export default function App() {
         </nav>
       </div>
 
-      {offline && (
-        <div className="offline-wrap" data-testid="offline-reward" onClick={closeOffline}>
+      {offline && (        <div className="offline-wrap" data-testid="offline-reward" onClick={closeOffline}>
           <div className="offline-card" onClick={(e) => e.stopPropagation()}>
             <em aria-hidden>🐾</em>
             <strong>다녀오신 사이에도 찰칵!</strong>
@@ -501,6 +517,8 @@ export default function App() {
                     <div><small>누적 수익</small><strong>₩ {game.fmt(s.totalEarned)}</strong></div>
                     <div><small>만난 손님</small><strong>{dexCount}종</strong></div>
                     <div><small>찾아온 손님</small><strong>{game.fmt(s.spawned)}명</strong></div>
+                    <div><small>여권 퀴즈</small><strong data-testid="quiz-record">{game.events.correct} / {game.events.correct + game.events.wrong} 정답</strong></div>
+                    <div><small>긴급 응대</small><strong data-testid="urgent-record">{game.events.urgentDone}건</strong></div>
                   </div>
                   <div className="audio-box" data-testid="audio-settings">
                     <div className="audio-row">
@@ -562,6 +580,115 @@ export default function App() {
           </section>
         </div>
       )}
+
+      <MissionSheet
+        open={missionOpen}
+        round={missions.round}
+        missions={missions.missions}
+        claimedCount={missions.claimedCount}
+        onClose={() => setMissionOpen(false)}
+        onClaim={(id) => game.claimMissionReward(id)}
+      />
+
+      {game.events.quiz && (() => {
+        const cur = game.events.quiz!
+        const q = cur.q
+        return (
+          <div className="evt-wrap" data-testid="event-quiz" role="dialog" aria-label="여권사진 미니 퀴즈">
+            <div className="evt-card">
+              <div className="evt-head">
+                <span className="evt-tag">여권사진 미니 퀴즈</span>
+                <button className="evt-x" onClick={() => game.events.dismiss()} aria-label="닫기">✕</button>
+              </div>
+              <p className="evt-ask" data-testid="quiz-ask">{q.ask}</p>
+              <div className={`evt-opts ${q.kind === 'ox' ? 'ox' : ''}`}>
+                {q.options.map((label, i) => {
+                  const picked = cur.result?.picked === i
+                  const right = !!cur.result && i === q.answer
+                  return (
+                    <button
+                      key={i}
+                      className={`evt-opt ${right ? 'right' : picked ? 'wrong' : ''}`}
+                      data-testid={`quiz-opt-${i}`}
+                      disabled={!!cur.result}
+                      onClick={() => game.events.answer(i)}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+              {cur.result ? (
+                <div className={`evt-result ${cur.result.correct ? 'good' : 'soft'}`} data-testid="quiz-result">
+                  <div className="evt-line">
+                    <strong>{cur.result.correct ? '정답이라냥!' : '아깝다냥!'}</strong>
+                    <b>+{game.fmt(cur.result.coins)} 코인</b>
+                  </div>
+                  <p className="evt-tip"><i>여권 규정</i>{q.tip}</p>
+                  {cur.result.correct
+                    ? <p className="evt-note">피버 쿨다운 {EVENT_TUNING.quizFeverCutMs / 1000}초 단축됐다냥!</p>
+                    : <p className="evt-note">{q.note}</p>}
+                  <button className="buy wide" data-testid="quiz-next" onClick={() => game.events.dismiss()}>
+                    확인 · 다음 손님 맞기
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="evt-clock" aria-hidden>
+                    <i style={{ width: `${(cur.msLeft / (EVENT_TUNING.quizTimeoutSec * 1000)) * 100}%` }} />
+                  </div>
+                  <small className="evt-hint">정답이면 보너스 코인 · 틀려도 여권 규정 팁을 드린다냥</small>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      })()}
+
+      {game.events.urgent && (() => {
+        const cur = game.events.urgent!
+        const o = cur.order
+        const left = Math.max(0, o.taps - cur.taps)
+        return (
+          <div className="evt-wrap urgent" data-testid="event-urgent" role="dialog" aria-label="긴급 손님">
+            <div className="evt-card urgent">
+              <div className="evt-head">
+                <span className="evt-tag">긴급 손님 · {o.title}</span>
+                {!cur.result && (
+                  <span className="evt-timer" data-testid="urgent-timer">
+                    {(Math.max(0, cur.msLeft) / 1000).toFixed(1)}초
+                  </span>
+                )}
+              </div>
+              <p className="evt-call" data-testid="urgent-call">{o.call}</p>
+              {cur.result ? (
+                <div className={`evt-result ${cur.result.ok ? 'good' : 'soft'}`} data-testid="urgent-result">
+                  <div className="evt-line">
+                    <strong>{cur.result.ok ? '해냈다냥!' : '시간 초과라냥…'}</strong>
+                    {cur.result.ok && <b>+{game.fmt(cur.result.coins)} 코인</b>}
+                  </div>
+                  <p className="evt-note">
+                    {cur.result.ok
+                      ? o.cheer + ` · 피버 ${EVENT_TUNING.urgentFeverCutMs / 1000}초 단축`
+                      : `${o.taps}번 중 ${cur.result.taps}번 두드렸다냥`}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="evt-progress" aria-hidden>
+                    <i style={{ width: `${(cur.taps / o.taps) * 100}%` }} />
+                  </div>
+                  <button className="evt-stool" data-testid="urgent-tap" onClick={() => game.events.tapUrgent()}>
+                    <span aria-hidden>🪑</span>
+                    <b>{left}번 더!</b>
+                  </button>
+                  <small className="evt-hint">{o.seconds}초 안에 스툴을 {o.taps}번 두드려 달라냥</small>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }
