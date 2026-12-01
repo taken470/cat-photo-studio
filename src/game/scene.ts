@@ -4,6 +4,8 @@ import { BRANCHES, SPECIES, speciesById } from './data'
 
 export const W = 390
 export const H = 640
+/** 세로 화면 기준 논리 높이 — 렌더러·탭 판정이 함께 쓰는 값(휴대폰 390×844·PC 430×800 모두 이 비율로 맞춘다) */
+export const VIEW_H = 900
 
 const C = {
   wall: '#FFF2DE',
@@ -1763,12 +1765,40 @@ function drawPhotoPolaroids(ctx: CanvasRenderingContext2D, g: Game, t: number) {
 
 interface DepthItem { y: number; draw: () => void }
 
+export interface SceneView {
+  /** 화면 1px당 논리 좌표 배율 */
+  scale: number
+  /** 논리 좌표 0이 놓이는 화면 x (좌우 레터박스) */
+  ox: number
+  /** 논리 좌표 0이 놓이는 화면 y (렌더러는 위쪽 정렬이라 항상 0) */
+  oy: number
+  /** 이 화면에서 보이는 논리 세로 끝 */
+  yMax: number
+}
+
+/** 화면 크기 → 스튜디오 변환. render()와 탭 판정이 반드시 이 함수 하나만 쓴다. */
+export function sceneView(w: number, h: number): SceneView {
+  const scale = Math.max(w / W, h / VIEW_H)
+  return { scale, ox: (w - W * scale) / 2, oy: 0, yMax: h / scale }
+}
+
+/**
+ * 캔버스 안의 화면 좌표(좌상단 기준 px)를 스튜디오 논리 좌표로 되돌린다.
+ * render()의 setTransform과 1:1로 맞물리므로 스파클·셔터 예열·클릭 판정이 탭한 자리에 그대로 찍힌다.
+ */
+export function toScenePoint(px: number, py: number, w: number, h: number) {
+  const { scale, ox, oy, yMax } = sceneView(w, h)
+  const x = (px - ox) / scale
+  const y = (py - oy) / scale
+  return {
+    x: Math.max(0, Math.min(W, x)),
+    y: Math.max(0, Math.min(yMax, y)),
+  }
+}
+
 export function render(ctx: CanvasRenderingContext2D, g: Game, w: number, h: number) {
-  // w/h are device pixels; logical studio space is W x H (H = 640) and may extend
-  const scale = Math.max(w / W, h / 900)
-  const yMax = h / scale
-  const ox = (w - W * scale) / 2
-  const oy = 0
+  // w/h are device pixels; logical studio space is W x VIEW_H and may extend
+  const { scale, ox, oy, yMax } = sceneView(w, h)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = '#FFF2DF'

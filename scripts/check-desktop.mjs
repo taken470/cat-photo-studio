@@ -67,14 +67,14 @@ async function run(tag, viewport, { shot } = {}) {
   ok(`[${tag}] customers are in the studio`, state0.cats >= 1, 'cats=' + state0.cats)
   ok(`[${tag}] the onboarding badge is visible on desktop`, await page.locator('[data-testid="onboarding-badge"]').isVisible())
 
-  // 촬영대 좌표를 실제 캔버스 배치로 환산해 클릭 (탭 좌표계와 같은 공식)
+  // 촬영대 좌표를 실제 캔버스 배치로 환산해 클릭 (scene.ts 렌더러와 같은 390×900 공식)
   const clickPoint = await page.evaluate(() => {
     const cv = document.querySelector('canvas.scene')
     const r = cv.getBoundingClientRect()
-    const scale = Math.max(r.width / 390, r.height / 640)
+    const scale = Math.max(r.width / 390, r.height / 900)
     const ox = (r.width - 390 * scale) / 2
-    const oy = (r.height - 640 * scale) / 2
-    return { x: r.left + ox + 303 * scale, y: r.top + oy + 326 * scale }
+    const oy = 0 // 렌더러는 위쪽 정렬(oy = 0)
+    return { x: r.left + ox + 303 * scale, y: r.top + oy + 326 * scale, scale, ox }
   })
   let photos0 = await page.evaluate(() => window.__catStudio.state.photos)
   for (let i = 0; i < 3; i++) {
@@ -85,6 +85,28 @@ async function run(tag, viewport, { shot } = {}) {
   const afterClick = await page.evaluate(() => ({ coins: window.__catStudio.state.coins, photos: window.__catStudio.state.photos }))
   ok(`[${tag}] clicking the studio earns coins on desktop`, afterClick.coins > state0.coins, `${state0.coins} -> ${afterClick.coins}`)
   ok(`[${tag}] clicking takes photos on desktop`, afterClick.photos > photos0, `photos ${photos0} -> ${afterClick.photos}`)
+
+  // 탭 좌표 정확도: 렌더러 변환(390×900)으로 계산한 화면 좌표를 누르면 게임에는 같은 논리 좌표가 들어와야 한다
+  const taps = await page.evaluate(async () => {
+    const g = window.__catStudio
+    const cv = document.querySelector('canvas.scene')
+    const r = cv.getBoundingClientRect()
+    const seen = []
+    const orig = g.tapScene.bind(g)
+    g.tapScene = (x, y) => { seen.push([x, y]); orig(x, y) }
+    const scale = Math.max(r.width / 390, r.height / 900)
+    const ox = (r.width - 390 * scale) / 2
+    const targets = [[303, 326], [60, 500], [120, 650]]
+    for (const [lx, ly] of targets) {
+      const sx = r.left + ox + lx * scale
+      const sy = r.top + ly * scale
+      cv.dispatchEvent(new PointerEvent('pointerdown', { clientX: sx, clientY: sy, bubbles: true, pointerType: 'mouse' }))
+    }
+    g.tapScene = orig
+    return { seen, targets }
+  })
+  const tapErr = Math.max(...taps.seen.map((p, i) => Math.hypot(p[0] - taps.targets[i][0], p[1] - taps.targets[i][1])))
+  ok(`[${tag}] tap coordinates match the renderer transform (390×900)`, taps.seen.length === 3 && Math.max(...taps.seen.map((p, i) => Math.abs(p[0] - taps.targets[i][0]))) <= 1 && Math.max(...taps.seen.map((p, i) => Math.abs(p[1] - taps.targets[i][1]))) <= 1, `maxErr=${tapErr.toFixed(2)} seen=${JSON.stringify(taps.seen.map((p) => p.map((v) => Math.round(v * 10) / 10)))}`)
 
   // 도크 5개 탭이 모두 열리고 닫히는지
   const panels = ['dex', 'staff', 'up', 'shop', 'branch']

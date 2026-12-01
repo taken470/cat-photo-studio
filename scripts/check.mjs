@@ -74,6 +74,68 @@ ok('tapping takes photos of seated cats', s1.photos >= 1, 'photos=' + s1.photos)
 ok('the dex records the first customer', s1.dex.length >= 1, s1.dex.join(','))
 ok('first photos get the early price boost', s1.earlyBonus === 1.4, 'earlyBonus=' + s1.earlyBonus + ' photos=' + s1.photos)
 
+// ---- 탭 좌표 정확도 (scene.ts 렌더러 390×900 변환과 1:1) -----------------
+// 화면 좌표를 렌더러 공식으로 계산해 누르면, 게임에는 같은 논리 좌표가 들어와야 한다.
+const coord = await page.evaluate(() => {
+  const g = window.__catStudio
+  const cv = document.querySelector('canvas.scene')
+  const r = cv.getBoundingClientRect()
+  const scale = Math.max(r.width / 390, r.height / 900)
+  const ox = (r.width - 390 * scale) / 2
+  const toScreen = (x, y) => ({ x: r.left + ox + x * scale, y: r.top + y * scale })
+  const push = (p) => cv.dispatchEvent(new PointerEvent('pointerdown', { clientX: p.x, clientY: p.y, bubbles: true, pointerType: 'touch' }))
+  const seen = []
+  const orig = g.tapScene.bind(g)
+  g.tapScene = (x, y) => { seen.push([x, y]); orig(x, y) }
+  const targets = [[303, 326], [60, 500], [196, 430], [200, 700]]
+  for (const [lx, ly] of targets) push(toScreen(lx, ly))
+  g.tapScene = orig
+  // 스파클이 탭한 자리에 찍히는지 — 같은 프레임 안에서 읽어 흘러간 거리 없음
+  g.particles = []
+  const seatScreen = toScreen(303, 326)
+  push(seatScreen)
+  const sparkle = g.particles.filter((p) => p.kind === 'sparkle').map((p) => [p.x, p.y])
+  return { scale, ox, rect: { left: r.left, top: r.top, w: r.width, h: r.height }, seen, targets, sparkle, seatScreen }
+})
+const errX = Math.max(...coord.seen.map((p, i) => Math.abs(p[0] - coord.targets[i][0])))
+const errY = Math.max(...coord.seen.map((p, i) => Math.abs(p[1] - coord.targets[i][1])))
+ok('screen taps map onto the renderer\'s logical coordinates', coord.seen.length === 4 && errX <= 1 && errY <= 1, `maxErr=${errX.toFixed(2)},${errY.toFixed(2)} scale=${coord.scale.toFixed(3)} ox=${coord.ox.toFixed(1)}`)
+ok('the sparkle burst lands on the tapped point', coord.sparkle.length >= 3 && Math.abs(coord.sparkle[0][0] - 303) < 0.01 && Math.abs(coord.sparkle[0][1] - 322) < 0.01, JSON.stringify(coord.sparkle[0]))
+
+// 스툴 중앙을 화면에서 눌러 손님 사진이 찍히는지(히트 판정)
+const hit = await page.evaluate(async () => {
+  const g = window.__catStudio
+  const cv = document.querySelector('canvas.scene')
+  const r = cv.getBoundingClientRect()
+  const scale = Math.max(r.width / 390, r.height / 900)
+  const ox = (r.width - 390 * scale) / 2
+  // 스툴에 손님 한 명을 확실히 앉혀 둔다
+  const cat = g.cats.find((c) => c.phase === 'queue') || g.cats.find((c) => c.phase === 'enter') || g.cats[0]
+  if (cat) { cat.phase = 'sit'; cat.path = []; cat.x = 303; cat.y = 326; cat.patience = 0 }
+  const before = g.state.photos
+  cv.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.left + ox + 303 * scale, clientY: r.top + 326 * scale, bubbles: true, pointerType: 'touch' }))
+  return { before, after: g.state.photos, seated: !!cat }
+})
+ok('tapping the stool centre takes the seated customer\'s photo', hit.seated && hit.after > hit.before, JSON.stringify(hit))
+
+// 빈 스툴을 화면에서 누르면 셔터 예열 게이지가 차오르고, 예열 표시가 그 자리에 있다
+const emptyTap = await page.evaluate(() => {
+  const g = window.__catStudio
+  const cv = document.querySelector('canvas.scene')
+  const r = cv.getBoundingClientRect()
+  const scale = Math.max(r.width / 390, r.height / 900)
+  const ox = (r.width - 390 * scale) / 2
+  g.cats = g.cats.filter((c) => c.phase !== 'sit')
+  g.warm = 0.1
+  g.floats = []
+  const before = g.warm
+  cv.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.left + ox + 303 * scale, clientY: r.top + 326 * scale, bubbles: true, pointerType: 'touch' }))
+  const label = g.floats[g.floats.length - 1]
+  return { before, after: g.warm, label: label ? { x: label.x, y: label.y, text: label.text } : null }
+})
+ok('tapping the empty stool from the screen charges the shutter gauge', emptyTap.after > emptyTap.before, JSON.stringify({ before: emptyTap.before, after: emptyTap.after }))
+ok('the shutter gauge label sits on the stool', !!emptyTap.label && /셔터 예열/.test(emptyTap.label.text) && emptyTap.label.x === 303, JSON.stringify(emptyTap.label))
+
 // ---- upgrade the camera ---------------------------------------------------
 await earn(200)
 // 세 장을 채워야 초반 안내가 꺼지는지 보기 위해 촬영을 마저 채운다

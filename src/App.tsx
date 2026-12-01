@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fmtDuration, game } from './game/engine'
 import { BRANCHES, SHOP, SPECIES, STAFF, TRACKS, type Species } from './game/data'
-import { render } from './game/scene'
+import { render, toScenePoint } from './game/scene'
 import { drawCat } from './game/drawCats'
 import './styles.css'
 
@@ -192,15 +192,9 @@ export default function App() {
     const canvas = canvasRef.current
     if (!canvas) return
     const rect = canvas.getBoundingClientRect()
-    const scale = Math.max(rect.width / 390, rect.height / 640)
-    const ox = (rect.width - 390 * scale) / 2
-    const oy = (rect.height - 640 * scale) / 2
-    const x = (e.clientX - rect.left - ox) / scale
-    const y = (e.clientY - rect.top - oy) / scale
-    game.tapScene(
-      Math.max(20, Math.min(370, x)),
-      Math.max(60, Math.min(620, y)),
-    )
+    // 렌더러(scene.ts render)와 같은 변환을 쓴다 — 탭한 자리에 그대로 스파클·예열이 찍힌다
+    const p = toScenePoint(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height)
+    game.tapScene(p.x, p.y)
   }, [])
 
   const s = game.state

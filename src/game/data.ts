@@ -180,7 +180,7 @@ export interface BranchDef {
 export const BRANCHES: BranchDef[] = [
   { name: '1호점 · 대화동', short: '본점', cost: 0, mult: 1, desc: '시작의 아기자기 사진관' },
   { name: '2호점 · 강남', short: '강남점', cost: 4500, mult: 1.8, desc: '영구 수익 1.8배 · 손님 몰림' },
-  { name: '3호점 · 도쿄', short: '도쿄점', cost: 32000, mult: 2.8, desc: '영구 수익 2.8배 · 글로벌 냥이' },
+  { name: '3호점 · 도쿄', short: '도쿄점', cost: 26000, mult: 3, desc: '영구 수익 3배 · 글로벌 냥이' },
   { name: '4호점 · 뉴욕', short: '뉴욕점', cost: 220000, mult: 4.4, desc: '영구 수익 4.4배 · 월드클래스' },
 ]
 
