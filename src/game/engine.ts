@@ -195,7 +195,7 @@ export class Game {
     this.cats[2].phase = 'queue'
     this.renumberQueue()
     this.cats[0].phase = 'toSeat'
-    this.cats[0].path = [{ x: 248, y: 424 }, { x: SEAT.x - 6, y: SEAT.y - 8 }, { x: SEAT.x, y: SEAT.y }]
+    this.cats[0].path = [{ x: 210, y: 520 }, { x: 322, y: 504 }, { x: 330, y: 404 }, { x: SEAT.x, y: SEAT.y }]
     this.cats[0].slot = -1
     this.renumberQueue()
     this.spawnTimer = 2.6
@@ -348,7 +348,7 @@ export class Game {
     cat.phase = 'toRetouch'
     cat.seatedAt = 0
     cat.patience = 0
-    cat.path = [{ x: 300, y: 424 }, { x: 258, y: 474 }, { x: RETOUCH.x, y: RETOUCH.y }]
+    cat.path = [{ x: 330, y: 404 }, { x: 318, y: 512 }, { x: RETOUCH.x, y: RETOUCH.y }]
     cat.wait = 0
     this.shotBeat = 1
     this.shootTimer = this.state.staff.shooter ? 1.9 : 0
@@ -362,7 +362,7 @@ export class Game {
       .sort((a, b) => a.slot - b.slot)[0]
     if (waiting) {
       waiting.phase = 'toSeat'
-      waiting.path = [{ x: 250, y: 424 }, { x: SEAT.x - 6, y: SEAT.y - 8 }, { x: SEAT.x, y: SEAT.y }]
+      waiting.path = [{ x: 210, y: 520 }, { x: 322, y: 504 }, { x: 330, y: 404 }, { x: SEAT.x, y: SEAT.y }]
       waiting.slot = -1
       this.say(waiting, waiting.sp.requests[0], 2200, true)
       this.renumberQueue()
@@ -546,7 +546,7 @@ export class Game {
     this.feverGlow = this.isFever ? Math.min(1, this.feverGlow + dt * 2) : Math.max(0, this.feverGlow - dt * 2)
 
     const active = this.cats.filter((c) => c.phase !== 'leave' && c.phase !== 'gone').length
-    const maxCats = 6 + s.branchLv + (s.staff.recep ? 1 : 0)
+    const maxCats = 8 + s.branchLv + (s.staff.recep ? 1 : 0)
     this.spawnTimer -= dt
     const waitingCount = this.cats.filter((c) => c.phase === 'queue' || c.phase === 'enter').length
     if (this.spawnTimer <= 0 && active < maxCats && waitingCount < MAX_QUEUE) {
@@ -557,7 +557,7 @@ export class Game {
       }
       this.cats.push(cat)
       if (Math.random() < 0.3) sfx.meow(s.muted)
-      const base = 2.9 - s.branchLv * 0.28
+      const base = 2.35 - s.branchLv * 0.22
       this.spawnTimer = Math.max(1.1, base) * (s.staff.recep ? 0.62 : 1) * (0.8 + Math.random() * 0.5)
     }
 
@@ -582,7 +582,7 @@ export class Game {
         const dx = target.x - cat.x
         const dy = target.y - cat.y
         const d = Math.hypot(dx, dy)
-        const speed = cat.phase === 'leave' ? 104 : cat.phase === 'toSeat' ? 132 : 74
+        const speed = cat.phase === 'leave' ? 108 : cat.phase === 'toSeat' ? 136 : 88
         if (d < 1.6) {
           cat.x = target.x
           cat.y = target.y
@@ -611,7 +611,7 @@ export class Game {
         cat.wait -= dt
         if (cat.wait <= 0) {
           cat.phase = 'toPrint'
-          cat.path = [{ x: 262, y: 596 }, { x: 316, y: 616 }, { x: PRINT.x, y: PRINT.y }]
+          cat.path = [{ x: 268, y: 588 }, { x: 314, y: 620 }, { x: PRINT.x, y: PRINT.y }]
         }
       } else if (cat.phase === 'print') {
         cat.wait -= dt

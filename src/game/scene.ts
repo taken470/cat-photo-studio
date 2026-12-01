@@ -1647,6 +1647,37 @@ function drawStaffActor(ctx: CanvasRenderingContext2D, g: Game, role: 'recep' | 
 
 /* ------------------------------------------------------------- decorations */
 
+function drawAmbientCats(ctx: CanvasRenderingContext2D, g: Game) {
+  const t = g.time
+  const s = g.state
+  // a regular napping on the waiting bench once the studio is decorated
+  if (s.decorLv >= 1) {
+    ctx.save()
+    ctx.translate(58, 438)
+    drawCat(ctx, {
+      sp: SPECIES[1], s: 0.52, t: t * 0.8 + 2, facing: 1, pose: 'sit',
+      blink: Math.sin(t * 1.3 + 1) > 0.96 ? 1 : 0,
+    })
+    ctx.restore()
+    ctx.fillStyle = 'rgba(140,110,84,0.45)'
+    ctx.font = font(6, 800)
+    const zz = (t * 0.45 + 0.3) % 1
+    ctx.globalAlpha = 1 - zz
+    ctx.fillText('z', 70 + zz * 5, 412 - zz * 9)
+    ctx.globalAlpha = 1
+  }
+  // a VIP guest lounging in the profile-room armchair
+  if (s.zoneLv >= 2) {
+    ctx.save()
+    ctx.translate(348, 382)
+    drawCat(ctx, {
+      sp: SPECIES[10], s: 0.5, t: t + 0.5, facing: -1, pose: 'sit',
+      blink: Math.sin(t * 1.1) > 0.95 ? 1 : 0,
+    })
+    ctx.restore()
+  }
+}
+
 function drawPhotoPolaroids(ctx: CanvasRenderingContext2D, g: Game, t: number) {
   // polaroids clipped on a line above the retouch desk
   const x0 = 296
@@ -1724,6 +1755,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, w: number, h: num
   }
   items.push({ y: 374, draw: () => drawCounter(ctx, g, t) })
   items.push({ y: 452, draw: () => drawBench(ctx, g, t) })
+  if (s.decorLv >= 1) items.push({ y: 440, draw: () => drawAmbientCats(ctx, g) })
   items.push({ y: 478, draw: () => drawDesk(ctx, g, t) })
   if (s.staff.retouch) {
     items.push({ y: 506, draw: () => drawStaffActor(ctx, g, 'retouch', 280, 506, 0.8, 1) })
@@ -1805,6 +1837,35 @@ function drawCustomer(ctx: CanvasRenderingContext2D, g: Game, cat: Cat) {
     blink: cat.blink,
     happy: cat.happy > 0,
   })
+  if (cat.phase === 'sit') {
+    // soft spotlight on the photo stool
+    ctx.save()
+    const glow = ctx.createRadialGradient(0, -18, 4, 0, -18, 60)
+    glow.addColorStop(0, 'rgba(255, 248, 220, 0.30)')
+    glow.addColorStop(1, 'rgba(255, 248, 220, 0)')
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.ellipse(0, -18, 60, 46, 0, 0, Math.PI * 2)
+    ctx.fill()
+    if (!g.state.staff.shooter && cat.patience > 2.5) {
+      const bob = Math.sin(g.time * 3) * 2.4
+      ctx.translate(0, -74 * cat.scale + bob)
+      ctx.fillStyle = 'rgba(240, 128, 95, 0.92)'
+      ctx.beginPath()
+      ctx.arc(0, 0, 9, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#FFF8EA'
+      ctx.fillRect(-4.4, -2.6, 8.8, 5.4)
+      ctx.beginPath()
+      ctx.arc(0, 0.2, 2, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(240,128,95,0.92)'
+      ctx.fill()
+      ctx.fillStyle = '#FFF8EA'
+      ctx.fillRect(1.4, -4.2, 2.6, 1.6)
+    }
+    ctx.restore()
+  }
+
   // happy hearts around head when photographed
   if (cat.happy > 0) {
     const a = 1 - Math.min(1, cat.happy / 1.8)
