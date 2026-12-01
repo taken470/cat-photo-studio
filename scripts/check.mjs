@@ -62,7 +62,9 @@ ok('cats are already inside', s0.cats >= 1, 'cats=' + s0.cats)
 ok('a fresh save starts at 0 coins', live ? true : s0.coins === 0, 'coins=' + s0.coins)
 
 // ---- tap the photo zone ---------------------------------------------------
-await tap(24)
+await tap(12)
+await page.waitForTimeout(2200)
+await tap(12)
 const s1 = await st()
 ok('tapping earns coins', s1.coins > 0, `${s0.coins} -> ${s1.coins}`)
 ok('tapping takes photos of seated cats', s1.photos >= 1, 'photos=' + s1.photos)

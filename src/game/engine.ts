@@ -194,9 +194,12 @@ export class Game {
     this.cats[1].phase = 'queue'
     this.cats[2].phase = 'queue'
     this.renumberQueue()
-    this.cats[0].phase = 'toSeat'
-    this.cats[0].path = [{ x: 210, y: 520 }, { x: 322, y: 504 }, { x: 330, y: 404 }, { x: SEAT.x, y: SEAT.y }]
+    this.cats[0].phase = 'sit'
+    this.cats[0].path = []
     this.cats[0].slot = -1
+    this.cats[0].x = SEAT.x
+    this.cats[0].y = SEAT.y
+    this.cats[0].facing = -1
     this.renumberQueue()
     this.spawnTimer = 2.6
   }
