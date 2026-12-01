@@ -21,42 +21,42 @@ export interface Species {
 
 export const SPECIES: Species[] = [
   {
-    id: 'cheese', name: '치즈냥', rarity: 'common', weight: 20, reward: 3,
+    id: 'cheese', name: '치즈냥', rarity: 'common', weight: 16, reward: 3,
     fur: '#F7C26B', furDark: '#DFA34A', patch: '#FFF0CE', ear: '#F7B793', nose: '#E98A80', eye: '#4C8A57',
     pattern: 'tabby', fluff: 0.3,
     requests: ['여권사진 부탁해요!', '여권 빨리 주라냥', '오늘 잘 나와야 하는디냥'],
     dexNote: '동네 사진관 단골 1호. 사진 찍을 때마다 꼬리를 살랑살랑 흔든다.',
   },
   {
-    id: 'calico', name: '삼색냥', rarity: 'common', weight: 14, reward: 4,
+    id: 'calico', name: '삼색냥', rarity: 'common', weight: 12, reward: 4,
     fur: '#FFF7EE', furDark: '#F0E3D4', patch: '#F2A45C', ear: '#F6C3A8', nose: '#E98A80', eye: '#7A8B4F',
     pattern: 'calico', fluff: 0.4,
     requests: ['삼색이라 빛을 잘 받아야 한다냥', '세 가지 색이 다 나오게 찍어달라냥'],
     dexNote: '흰 털에 주황과 검정 패치. 액자에 걸면 인생샷이 된다.',
   },
   {
-    id: 'russian', name: '러시안블루', rarity: 'rare', weight: 11, reward: 7,
+    id: 'russian', name: '러시안블루', rarity: 'rare', weight: 12, reward: 7,
     fur: '#A8B6C4', furDark: '#8B9BAB', patch: '#C7D2DC', ear: '#B5AAB4', nose: '#8E9AA5', eye: '#79B36F',
     pattern: 'plain', fluff: 0.35,
     requests: ['조용히, 우아하게 찍어 주세요', '빛이 은은했으면 좋겠다냥'],
     dexNote: '은빛 블루 털과 초록 눈. 사진관에서 가장 차분한 손님.',
   },
   {
-    id: 'tuxedo', name: '턱시도냥', rarity: 'common', weight: 16, reward: 4,
+    id: 'tuxedo', name: '턱시도냥', rarity: 'common', weight: 13, reward: 4,
     fur: '#3B3A44', furDark: '#2A2932', patch: '#F8F4EC', ear: '#4A4956', nose: '#E39A9A', eye: '#D9C160',
     pattern: 'tuxedo', fluff: 0.3,
     requests: ['턱시도 입은 것처럼 멋지게!', '정장 사진 한 장 부탁한다냥'],
     dexNote: '가슴의 하얀 셔츠가 자랑. 언제나 정장 차림.',
   },
   {
-    id: 'scottish', name: '스코티시폴드', rarity: 'rare', weight: 10, reward: 8,
+    id: 'scottish', name: '스코티시폴드', rarity: 'rare', weight: 11, reward: 8,
     fur: '#D9C7B2', furDark: '#C2AE97', patch: '#F1E5D4', ear: '#D3B9A6', nose: '#D79A93', eye: '#B9883F',
     pattern: 'plain', fluff: 0.55,
     requests: ['동그란 얼굴 나오게 찍어줘냥', '접힌 귀도 예쁘게 나오겠지?'],
     dexNote: '접힌 귀와 동글동글 얼굴. 보정 없이도 인형 같다.',
   },
   {
-    id: 'siamese', name: '샴냥', rarity: 'rare', weight: 9, reward: 9,
+    id: 'siamese', name: '샴냥', rarity: 'rare', weight: 10, reward: 9,
     fur: '#F1E4D2', furDark: '#E0CDB4', patch: '#6A5348', ear: '#6A5348', nose: '#7E6152', eye: '#6DA7C4',
     pattern: 'siamese', fluff: 0.25,
     requests: ['얼굴이 진하게 나오게 부탁해냥', '파란 눈을 꼭 살려줘!'],

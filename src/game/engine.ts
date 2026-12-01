@@ -684,6 +684,7 @@ export class Game {
     }
     if (cat.phase === 'toSeat') {
       cat.phase = 'sit'
+      if (this.state.staff.shooter) this.shootTimer = Math.max(this.shootTimer, 1.5)
       cat.facing = -1
       cat.seatedAt = now
       cat.patience = 0
