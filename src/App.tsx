@@ -3,6 +3,8 @@ import { fmtDuration, game } from './game/engine'
 import { BRANCHES, SHOP, SPECIES, STAFF, TRACKS, type Species } from './game/data'
 import { render, toScenePoint } from './game/scene'
 import { drawCat } from './game/drawCats'
+import { bgm } from './game/bgm'
+import { audioConfig, setAudioConfig, unlockAudio } from './game/audio'
 import './styles.css'
 
 type Panel = 'dex' | 'staff' | 'up' | 'shop' | 'branch' | null
@@ -133,6 +135,13 @@ export default function App() {
       cancelAnimationFrame(raf)
       ro.disconnect()
     }
+  }, [])
+
+  // BGM + 오디오 잠금 해제 — 첫 터치/클릭에서 resume() (모바일 Safari/Chrome)
+  useEffect(() => {
+    unlockAudio()
+    bgm.start()
+    return () => bgm.dispose()
   }, [])
 
   // flush the save when the tab is hidden or reloaded
@@ -492,6 +501,47 @@ export default function App() {
                     <div><small>누적 수익</small><strong>₩ {game.fmt(s.totalEarned)}</strong></div>
                     <div><small>만난 손님</small><strong>{dexCount}종</strong></div>
                     <div><small>찾아온 손님</small><strong>{game.fmt(s.spawned)}명</strong></div>
+                  </div>
+                  <div className="audio-box" data-testid="audio-settings">
+                    <div className="audio-row">
+                      <span>마스터 볼륨</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={audioConfig.master}
+                        aria-label="마스터 볼륨"
+                        onChange={(e) => {
+                          setAudioConfig({ master: Number(e.target.value) })
+                          force((n) => n + 1)
+                        }}
+                      />
+                      <b>{audioConfig.master}</b>
+                    </div>
+                    <div className="audio-row">
+                      <span>소리 항목</span>
+                      <button
+                        className={`ghost chip ${audioConfig.bgm ? 'on' : ''}`}
+                        data-testid="toggle-bgm"
+                        onClick={() => {
+                          setAudioConfig({ bgm: !audioConfig.bgm })
+                          force((n) => n + 1)
+                        }}
+                      >
+                        BGM {audioConfig.bgm ? '켜짐' : '꺼짐'}
+                      </button>
+                      <button
+                        className={`ghost chip ${audioConfig.sfx ? 'on' : ''}`}
+                        data-testid="toggle-sfx"
+                        onClick={() => {
+                          setAudioConfig({ sfx: !audioConfig.sfx })
+                          force((n) => n + 1)
+                        }}
+                      >
+                        효과음 {audioConfig.sfx ? '켜짐' : '꺼짐'}
+                      </button>
+                    </div>
                   </div>
                   <div className="settings">
                     <button className="ghost" onClick={() => game.toggleMute()}>{s.muted ? '소리 켜기' : '소리 끄기'}</button>

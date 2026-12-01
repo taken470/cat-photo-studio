@@ -1,6 +1,7 @@
 import { BRANCHES, SHOP, SPECIES, STAFF, TRACKS } from './data'
 import type { Species } from './data'
 import { sfx } from './audio'
+import { bgm } from './bgm'
 
 export const SAVE_KEY = 'cat-photo-studio-tycoon-v1'
 
@@ -101,6 +102,8 @@ export const OFFLINE_MAX_SEC = 8 * 60 * 60
 export const OFFLINE_EFFICIENCY = 0.12
 /** 촬영냥이 한 장을 찍는 데 걸리는 시간(초) — 방치 수익 계산 기준 */
 export const SHOT_INTERVAL = 1.9
+/** 연속 촬영 콤보가 끊기는 시간(ms) — 이 안에 다시 찍으면 콤보가 쌓인다 */
+export const COMBO_WINDOW_MS = 1600
 
 export interface OfflineReport {
   /** 보상이 계산된 시간(초, 최대 8시간으로 잘림) */
@@ -196,6 +199,9 @@ export class Game {
   warm = 0
   /** 이번에 열 때 지급된 오프라인 방치 보상 */
   offlineReport: OfflineReport | null = null
+  /** 연속 촬영 콤보 — 셔터 효과음이 반음씩 올라간다 */
+  combo = 0
+  private lastShotAt = 0
   dirty = false
   lastSave = 0
   private toastId = 1
@@ -206,6 +212,9 @@ export class Game {
     this.offlineReport = this.collectOffline()
     this.seedCats()
     this.applyShopVisuals()
+    // 저장된 설정을 오디오에 먼저 반영해 둔다 (BGM 은 첫 터치 뒤에 시작된다)
+    bgm.setBranch(this.state.branchLv)
+    bgm.setMuted(this.state.muted)
     if (this.offlineReport) {
       const r = this.offlineReport
       this.pushToast(
@@ -407,7 +416,8 @@ export class Game {
       this.dirty = true
     }
     this.flash = Math.max(this.flash, 0.85)
-    sfx.shutter(this.state.muted)
+    // 연속으로 찍을수록 셔터 소리가 반음씩 올라간다
+    sfx.playComboShutter(this.nextCombo(), this.state.muted)
     const sitting = this.cats.find((c) => c.phase === 'sit')
     this.burst(x, y - 4, 3, 'sparkle')
     if (sitting) {
@@ -415,6 +425,7 @@ export class Game {
     } else {
       // 손님이 없어도 셔터 예열 게이지가 차오른다 — 게이지가 가득 차면 보너스 한 장
       this.warm = Math.min(1, this.warm + 0.34)
+      sfx.playWarmup(this.warm, this.state.muted)
       this.earn(this.tapValue, x, y - 10, 'tap')
       this.burst(x, y - 8, 2, 'coin')
       this.floats.push({
@@ -464,6 +475,14 @@ export class Game {
     this.shootTimer = this.state.staff.shooter ? 1.9 : 0
     this.dirty = true
     this.advanceQueue()
+  }
+
+  /** 이번 촬영의 콤보 번호(1부터) — COMBO_WINDOW_MS 안에 이어 찍으면 올라간다 */
+  private nextCombo(): number {
+    const now = Date.now()
+    this.combo = now - this.lastShotAt <= COMBO_WINDOW_MS ? Math.min(9, this.combo + 1) : 1
+    this.lastShotAt = now
+    return this.combo
   }
 
   private advanceQueue() {
@@ -589,6 +608,7 @@ export class Game {
   toggleMute() {
     this.state.muted = !this.state.muted
     this.dirty = true
+    bgm.setMuted(this.state.muted)
     if (!this.state.muted) sfx.coin(false)
   }
 
@@ -600,6 +620,7 @@ export class Game {
     this.toasts = []
     this.golden = null
     this.warm = 0
+    this.combo = 0
     this.offlineReport = null
     this.spawnTimer = 0.4
     this.seedCats()
@@ -658,6 +679,11 @@ export class Game {
     if (!this.cats.some((c) => c.phase === 'sit')) this.warm = Math.max(0, this.warm - dt * 0.09)
     this.feverGlow = this.isFever ? Math.min(1, this.feverGlow + dt * 2) : Math.max(0, this.feverGlow - dt * 2)
 
+    // BGM 편성·템포를 지점 단계와 피버 타임에 맞춘다 (내부에서 값이 같으면 아무 일도 하지 않는다)
+    bgm.setBranch(s.branchLv)
+    bgm.setFever(this.isFever)
+    if (this.combo > 0 && now - this.lastShotAt > COMBO_WINDOW_MS) this.combo = 0
+
     const active = this.cats.filter((c) => c.phase !== 'leave' && c.phase !== 'gone').length
     const maxCats = 8 + s.branchLv + (s.staff.recep ? 1 : 0)
     this.spawnTimer -= dt
@@ -669,6 +695,7 @@ export class Game {
         this.say(cat, cat.sp.requests[Math.floor(Math.random() * cat.sp.requests.length)], 3200)
       }
       this.cats.push(cat)
+      sfx.playDoorbell(s.muted)
       if (Math.random() < 0.3) sfx.meow(s.muted)
       const base = 2.35 - s.branchLv * 0.22
       this.spawnTimer = Math.max(1.1, base) * (s.staff.recep ? 0.62 : 1) * (0.8 + Math.random() * 0.5)
@@ -801,6 +828,7 @@ export class Game {
       cat.facing = -1
       cat.seatedAt = now
       cat.patience = 0
+      sfx.playPurr(this.state.muted)
       this.say(cat, cat.sp.requests[0], 2400, true)
       return
     }
@@ -808,12 +836,14 @@ export class Game {
       cat.phase = 'retouch'
       cat.wait = 0.8
       cat.facing = 1
+      sfx.playRetouch(this.state.muted)
       return
     }
     if (cat.phase === 'toPrint') {
       cat.phase = 'print'
       cat.wait = 0.75
       cat.facing = 1
+      sfx.playPrint(this.state.muted)
       return
     }
     if (cat.phase === 'leave') {

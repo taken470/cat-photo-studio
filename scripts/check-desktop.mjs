@@ -86,27 +86,41 @@ async function run(tag, viewport, { shot } = {}) {
   ok(`[${tag}] clicking the studio earns coins on desktop`, afterClick.coins > state0.coins, `${state0.coins} -> ${afterClick.coins}`)
   ok(`[${tag}] clicking takes photos on desktop`, afterClick.photos > photos0, `photos ${photos0} -> ${afterClick.photos}`)
 
-  // 탭 좌표 정확도: 렌더러 변환(390×900)으로 계산한 화면 좌표를 누르면 게임에는 같은 논리 좌표가 들어와야 한다
+  // 탭 좌표 정확도: 렌더러가 실제로 쓴 변환(ctx.setTransform)과 탭 판정(toScenePoint)이 1:1 인지.
+  // 기대 좌표를 검사 스크립트가 따로 계산하지 않고 캔버스 ctx 에 남은 실제 변환을 읽어 쓰므로,
+  // 화면 기준(W×VIEW_H)이 바뀌어도 검사가 헛되이 어긋나지 않고 변환 자체의 불일치만 잡아낸다.
   const taps = await page.evaluate(async () => {
     const g = window.__catStudio
     const cv = document.querySelector('canvas.scene')
     const r = cv.getBoundingClientRect()
+    const m = cv.getContext('2d').getTransform() // render() 가 매 프레임 setTransform(scale,0,0,scale,ox,oy)
+    const scale = Math.max(r.width / 390, r.height / 900)
+    const contract = { scale, ox: (r.width - 390 * scale) / 2, oy: 0 }
     const seen = []
     const orig = g.tapScene.bind(g)
     g.tapScene = (x, y) => { seen.push([x, y]); orig(x, y) }
-    const scale = Math.max(r.width / 390, r.height / 900)
-    const ox = (r.width - 390 * scale) / 2
     const targets = [[303, 326], [60, 500], [120, 650]]
     for (const [lx, ly] of targets) {
-      const sx = r.left + ox + lx * scale
-      const sy = r.top + ly * scale
+      const sx = r.left + m.e + lx * m.a
+      const sy = r.top + m.f + ly * m.d
       cv.dispatchEvent(new PointerEvent('pointerdown', { clientX: sx, clientY: sy, bubbles: true, pointerType: 'mouse' }))
     }
     g.tapScene = orig
-    return { seen, targets }
+    return { seen, targets, tf: { a: m.a, d: m.d, e: m.e, f: m.f }, contract, rect: { w: r.width, h: r.height } }
   })
+  const tfDrift = Math.max(
+    Math.abs(taps.tf.a - taps.contract.scale),
+    Math.abs(taps.tf.d - taps.contract.scale),
+    Math.abs(taps.tf.e - taps.contract.ox),
+    Math.abs(taps.tf.f - taps.contract.oy),
+  )
+  ok(
+    `[${tag}] the renderer transform matches the 390×900 contract`,
+    tfDrift <= 0.5,
+    `scale=${taps.tf.a.toFixed(3)} ox=${taps.tf.e.toFixed(1)} oy=${taps.tf.f.toFixed(1)} · contract scale=${taps.contract.scale.toFixed(3)} ox=${taps.contract.ox.toFixed(1)} (canvas ${taps.rect.w}x${taps.rect.h})`,
+  )
   const tapErr = Math.max(...taps.seen.map((p, i) => Math.hypot(p[0] - taps.targets[i][0], p[1] - taps.targets[i][1])))
-  ok(`[${tag}] tap coordinates match the renderer transform (390×900)`, taps.seen.length === 3 && Math.max(...taps.seen.map((p, i) => Math.abs(p[0] - taps.targets[i][0]))) <= 1 && Math.max(...taps.seen.map((p, i) => Math.abs(p[1] - taps.targets[i][1]))) <= 1, `maxErr=${tapErr.toFixed(2)} seen=${JSON.stringify(taps.seen.map((p) => p.map((v) => Math.round(v * 10) / 10)))}`)
+  ok(`[${tag}] tap coordinates match the renderer transform`, taps.seen.length === 3 && Math.max(...taps.seen.map((p, i) => Math.abs(p[0] - taps.targets[i][0]))) <= 1 && Math.max(...taps.seen.map((p, i) => Math.abs(p[1] - taps.targets[i][1]))) <= 1, `maxErr=${tapErr.toFixed(2)} seen=${JSON.stringify(taps.seen.map((p) => p.map((v) => Math.round(v * 10) / 10)))}`)
 
   // 도크 5개 탭이 모두 열리고 닫히는지
   const panels = ['dex', 'staff', 'up', 'shop', 'branch']

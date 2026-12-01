@@ -16,6 +16,7 @@
 - **지점 확장(환생)**: 1호점 대화동 → 2호점 강남 → 3호점 도쿄 → 4호점 뉴욕, 영구 배율 상승.
 - **도감**: 12종 손님 수집, 신규 등록 시 코인 보상.
 - **상점(테스트)**: 실제 결제 없이 무료 체험만 제공하고, 어떤 상품이 가장 많이 눌리는지 이 기기에 기록합니다.
+- **소리**: 82BPM 힐링 BGM이 지점 단계에 따라 악기를 늘려 가고(1호점→4호점), 피버 타임에는 96BPM으로 달립니다. 셔터는 연속으로 찍을수록 반음씩 올라가고, 손님을 맞는 딩동·보정 스와이프·인화기 모터·골골송까지 효과음 15종. 20초 조용하면 볼륨이 스르르 줄고 다시 만지면 돌아옵니다. 오디오 파일 0개, 전부 Web Audio로 그 자리에서 합성합니다(지점 탭에서 볼륨·BGM·효과음 설정).
 
 ## 실행
 
@@ -30,6 +31,19 @@ npm run preview  # 빌드 미리보기
 
 `localStorage`에 자동 저장됩니다(키: `cat-photo-studio-tycoon-v1`). 앱을 닫았다 열어도 이어서 플레이되며, 지점 탭에서 초기화할 수 있습니다. 마지막 저장 시각(`savedAt`)을 기준으로 오프라인 수익을 계산합니다.
 
+## 검증
+
+```bash
+npm run build
+npx tsc --noEmit                       # 타입 검사(build 스크립트에는 없음)
+npx vite preview --port 4173 &          # 검사용 로컬 서버
+node scripts/check.mjs http://127.0.0.1:4173/          # 모바일 48개 항목
+node scripts/check-desktop.mjs http://127.0.0.1:4173/  # PC·태블릿 43개 항목
+node scripts/audio-check.mjs                          # 오디오 23개 항목(dist를 직접 서빙)
+```
+
+Playwright(chromium)와 빌드 산출물(`dist`)이 필요합니다.
+
 ## 배포
 
 Vite 정적 빌드를 Vercel Hobby(무료)에 올립니다. 유료 API·DB·결제 연동은 없습니다.
@@ -39,7 +53,9 @@ Vite 정적 빌드를 Vercel Hobby(무료)에 올립니다. 유료 API·DB·결�
 - `src/game/drawCats.ts` — 고양이 12종 벡터 드로잉(무늬·표정·꼬리·눈깜빡임·왕관·선글라스)
 - `src/game/scene.ts` — 스튜디오 배경·가구·직원·손님 애니메이션 렌더러
 - `src/game/engine.ts` — 게임 상태·경제·손님 흐름
-- `src/game/audio.ts` — Web Audio 신스(셔터·코인·냥·레벨업)
+- `src/game/audio.ts` — Web Audio 신스(기존 셔터·코인·냥·레벨업 등 9종 + 손님 딩동·보정·인화·골골송·콤보 셔터·예열 6종)와 볼륨·BGM·효과음 설정
+- `src/game/bgm.ts` — 82BPM 4코드 힐링 루프. 지점 단계별 편성·피버 변주·20초 무입력 소프트 슬립·lookahead 스케줄러
 - `scripts/check.mjs` — Playwright 모바일(390×844) 전수 검증 스크립트(48개 항목: 조작·탭 좌표·업그레이드·도감·상점·피버·초반 안내·셔터 예열·오프라인 보상·저장)
-- `scripts/check-desktop.mjs` — PC(1280×800)·태블릿(820×1180) 검증 스크립트. 데스크톱 백지 버그 재발 방지(프레임 폭·캔버스 실제 채색·클릭 촬영·도크 5탭)와 탭 좌표(390×900 변환) 일치를 확인합니다.
+- `scripts/check-desktop.mjs` — PC(1280×800)·태블릿(820×1180) 검증 스크립트(43개 항목: 도크 5탭과 백지 버그 재발 방지, 캔버스 채색, 클릭 촬영, 탭 좌표 일치). 탭 좌표 항목은 캔버스 `ctx`에 실제로 남은 변환(`getTransform`)을 읽어 기대값을 만들므로 화면 기준이 바뀌어도 변환 불일치만 잡아냅니다.
+- `scripts/audio-check.mjs` — 오디오 런타임 검증(23개 항목: AudioContext 잠금 해제·BGM 스케줄링·설정 저장/복원·소프트 슬립·효과음 15종·출력 레벨). 먼저 `npm run build` 후 `node scripts/audio-check.mjs`.
 - 탭 좌표는 `scene.ts`의 `sceneView()`·`toScenePoint()` 한 곳에서만 계산합니다. 렌더러와 입력이 같은 함수를 쓰므로 화면 배율이 달라도 스파클·셔터 예열이 탭한 자리에 찍힙니다.
