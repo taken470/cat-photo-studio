@@ -1,5 +1,11 @@
 // 라이브 배포 확인 — cat-photo-studio.vercel.app 에서 4단계 유입 연결이 실제로 동작하는지
+import { readdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+
+// 지금 로컬에서 빌드한 번들 이름 — 라이브가 같은 번들을 서빙하는지 대조한다
+const localAssets = readdirSync(new URL('../dist/assets/', import.meta.url))
+const localJs = localAssets.find((f) => /^index-.*\.js$/.test(f)) || ''
+const localCss = localAssets.find((f) => /^index-.*\.css$/.test(f)) || ''
 
 const URL_LIVE = 'https://cat-photo-studio.vercel.app/'
 const GUIDE = 'https://yeonhwa-photo-guide.vercel.app/'
@@ -20,7 +26,7 @@ await page.waitForTimeout(1200)
 ok('라이브 로드', await page.locator('canvas.scene').isVisible(), URL_LIVE)
 
 const hash = await page.evaluate(() => [...document.scripts].map((s) => s.src).find((u) => u.includes('/assets/')) || '')
-ok('새 번들 서빙', /index-DR6hxFXr\.js/.test(hash), hash.split('/').pop())
+ok('새 번들 서빙(로컬 빌드와 동일)', hash.endsWith(localJs) && !!localJs, `${hash.split('/').pop()} / 로컬 ${localJs} ${localCss}`)
 
 await page.evaluate(() => { window.__catStudio.events.update = () => {} })
 await page.getByTestId('dock-branch').click()
@@ -40,6 +46,31 @@ await page.getByTestId('dock-dex').click()
 await page.waitForTimeout(400)
 ok('도감 배지', await page.locator('[data-testid=model-badge]').isVisible(), (await page.locator('[data-testid=model-badge]').innerText()).replace(/\n/g, ' / '))
 await page.screenshot({ path: '/workspace/downloads/cat-studio-live-funnel-dex.png' })
+await page.locator('.sheet-head button').click()
+await page.waitForTimeout(250)
+
+// ------------------------------------- 폴라로이드 사진첩 (민지 D팩)
+await page.getByTestId('dock-dex').click()
+await page.waitForTimeout(300)
+await page.getByTestId('tab-album').click()
+await page.waitForTimeout(400)
+const albumOpen = (await page.locator('.sheet-head h2').innerText()).includes('폴라로이드')
+await page.locator('.sheet-head button').click()
+await page.waitForTimeout(250)
+await page.evaluate(() => {
+  const g = window.__catStudio
+  g.state.tutorial = { ...g.state.tutorial, welcome: true }
+  const cat = g.cats.find((c) => c.phase === 'sit')
+  if (cat) g.takePhoto(cat)
+})
+await page.waitForTimeout(500)
+await page.getByTestId('dock-dex').click()
+await page.waitForTimeout(300)
+await page.getByTestId('tab-album').click()
+await page.waitForTimeout(700)
+const cards = await page.locator('.pol-card').count()
+ok('사진첩 탭이 열리고 폴라로이드가 담긴다', albumOpen && cards >= 1, `카드 ${cards}장`)
+await page.locator('.sheet').screenshot({ path: '/workspace/downloads/cat-studio-live-album.png' })
 await page.locator('.sheet-head button').click()
 await page.waitForTimeout(250)
 
