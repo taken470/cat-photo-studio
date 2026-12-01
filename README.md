@@ -48,6 +48,7 @@ node scripts/check-desktop.mjs http://127.0.0.1:4173/  # PC·태블릿 53개 항
 node scripts/audio-check.mjs                          # 오디오 25개 항목(dist를 직접 서빙)
 node scripts/events-check.mjs                         # 퀴즈·긴급 손님·말풍선 48개 항목(dist를 직접 서빙)
 node scripts/funnel-check.mjs                         # 연화사진관 유입 링크·UTM·클릭 집계 37개 항목(dist를 직접 서빙)
+node scripts/live-funnel.mjs                          # 라이브 배포 실동작 확인(12개 항목)
 ```
 
 Playwright(chromium)와 빌드 산출물(`dist`)이 필요합니다.
@@ -74,5 +75,6 @@ Vite 정적 빌드를 Vercel Hobby(무료)에 올립니다. 유료 API·DB·결�
 - `scripts/check-desktop.mjs` — PC(1280×800)·태블릿(820×1180) 검증 스크립트(53개 항목: 도크 5탭과 백지 버그 재발 방지, 캔버스 채색, 클릭 촬영, 탭 좌표 일치). 탭 좌표 항목은 캔버스 `ctx`에 실제로 남은 변환(`getTransform`)을 읽어 기대값을 만들므로 화면 기준이 바뀌어도 변환 불일치만 잡아냅니다.
 - `scripts/events-check.mjs` — 퀴즈·긴급 손님·말풍선 검증(48개 항목: 정답/오답 보상·피버 단축·제한 시간·기록 저장·품종별 대사). 먼저 `npm run build` 후 실행.
 - `scripts/funnel-check.mjs` — 연화사진관 유입 연결 검증(37개 항목: 지점 카드·도감 배지·퀴즈/긴급 결과 링크의 URL·UTM·새 창, 자리별 클릭 집계·저장·초기화 유지). 바깥 사이트는 라우트 stub으로 대신받아 실제 요청을 만들지 않습니다.
+- `scripts/live-funnel.mjs` — 배포된 https://cat-photo-studio.vercel.app 에서 유입 카드·링크·집계가 실제로 도는지 확인(새 번들 해시까지 대조).
 - `scripts/audio-check.mjs` — 오디오 런타임 검증(25개 항목: AudioContext 잠금 해제·BGM 스케줄링·설정 저장/복원·소프트 슬립·효과음 15종·출력 레벨). 먼저 `npm run build` 후 `node scripts/audio-check.mjs`.
 - 탭 좌표는 `scene.ts`의 `sceneView()`·`toScenePoint()` 한 곳에서만 계산합니다. 렌더러와 입력이 같은 함수를 쓰므로 화면 배율이 달라도 스파클·셔터 예열이 탭한 자리에 찍힙니다.
