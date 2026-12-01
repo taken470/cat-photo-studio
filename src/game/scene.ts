@@ -563,7 +563,7 @@ function drawRug(ctx: CanvasRenderingContext2D, g: Game) {
 /* -------------------------------------------------------------- furniture */
 
 function drawCounter(ctx: CanvasRenderingContext2D, g: Game, t: number) {
-  const x = 126
+  const x = 118
   const y = 322
   const w = 124
   const h = 52
@@ -943,7 +943,7 @@ function drawPrinter(ctx: CanvasRenderingContext2D, g: Game, t: number) {
 
 function drawCameraRig(ctx: CanvasRenderingContext2D, g: Game) {
   const s = g.state
-  const x = 262
+  const x = 250
   // tripod
   ctx.strokeStyle = '#7E7268'
   ctx.lineWidth = 2.2
@@ -971,10 +971,10 @@ function drawCameraRig(ctx: CanvasRenderingContext2D, g: Game) {
   ctx.stroke()
   // lens
   ctx.fillStyle = '#3A3840'
-  rr(ctx, x + bw / 2 - 1, cy - 4 * big, (8 + s.camLv * 4) * big, 8 * big, 2)
+  rr(ctx, x + bw / 2 - 1, cy - 3.6 * big, (7 + s.camLv * 2.2) * big, 7.2 * big, 2)
   ctx.fill()
   ctx.fillStyle = '#7FB4C4'
-  ell(ctx, x + bw / 2 + (6 + s.camLv * 4) * big, cy, 2.6 * big, 2.6 * big)
+  ell(ctx, x + bw / 2 + (5 + s.camLv * 2.2) * big, cy, 2.4 * big, 2.4 * big)
   ctx.fill()
   // viewfinder bump
   ctx.fillStyle = '#5C5A62'
@@ -1751,14 +1751,14 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, w: number, h: num
   const items: DepthItem[] = []
 
   if (s.staff.recep) {
-    items.push({ y: 334, draw: () => drawStaffActor(ctx, g, 'recep', 190, 334, 0.82, -1) })
+    items.push({ y: 334, draw: () => drawStaffActor(ctx, g, 'recep', 182, 334, 0.82, -1) })
   }
   items.push({ y: 374, draw: () => drawCounter(ctx, g, t) })
   items.push({ y: 452, draw: () => drawBench(ctx, g, t) })
   if (s.decorLv >= 1) items.push({ y: 440, draw: () => drawAmbientCats(ctx, g) })
   items.push({ y: 478, draw: () => drawDesk(ctx, g, t) })
   if (s.staff.retouch) {
-    items.push({ y: 506, draw: () => drawStaffActor(ctx, g, 'retouch', 280, 506, 0.8, 1) })
+    items.push({ y: 490, draw: () => drawStaffActor(ctx, g, 'retouch', 286, 490, 0.74, 1) })
   }
   items.push({ y: 612, draw: () => drawPrinter(ctx, g, t) })
   items.push({ y: 600, draw: () => drawCabinet(ctx, g, t) })
