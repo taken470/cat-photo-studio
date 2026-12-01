@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fmtDuration, game } from './game/engine'
-import { BRANCHES, SHOP, SPECIES, STAFF, TRACKS, type Species } from './game/data'
+import { fmtDuration, game, MAX_TOASTS } from './game/engine'
+import { BRANCHES, SHOP, SPECIES, STAFF, TRACKS, speciesById, type Species } from './game/data'
+import {
+  MAX_PHOTOS,
+  accLabel,
+  branchName,
+  gallery,
+  isStarShot,
+  paintPolaroid,
+  stamp,
+  zoneName,
+  type PhotoEntry,
+} from './game/gallery'
 import { render, toScenePoint } from './game/scene'
 import { drawCat } from './game/drawCats'
 import { bgm } from './game/bgm'
@@ -115,6 +126,26 @@ function CatFace({ sp, role, size = 56, locked = false }: { sp: Species; role?: 
   return <canvas ref={ref} style={{ width: size, height: size, display: 'block' }} aria-hidden />
 }
 
+function PolaroidCanvas({ photo, big = false }: { photo: PhotoEntry; big?: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const c = ref.current
+    if (!c) return
+    // 카드 폭에 맞춰 다시 그린다 — 창 크기가 바뀌어도 폴라로이드가 흐려지지 않는다
+    const paint = () => paintPolaroid(c, photo, c.clientWidth || (big ? 244 : 148))
+    paint()
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(paint)
+      ro.observe(c)
+    }
+    return () => {
+      if (ro) ro.disconnect()
+    }
+  }, [photo, big])
+  return <canvas ref={ref} className={`pol-canvas ${big ? 'big' : ''}`} aria-hidden />
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -127,6 +158,10 @@ export default function App() {
   const [confirmReset, setConfirmReset] = useState(false)
   const [offline, setOffline] = useState(() => game.offlineReport)
   const [missionOpen, setMissionOpen] = useState(false)
+  // 도감 시트 안의 서브탭과 폴라로이드 크게 보기
+  const [dexTab, setDexTab] = useState<'dex' | 'album'>('dex')
+  const [openPhoto, setOpenPhoto] = useState<string | null>(null)
+  const [confirmDel, setConfirmDel] = useState<string | null>(null)
 
   // main loop
   useEffect(() => {
@@ -196,11 +231,29 @@ export default function App() {
       const fresh = game.toasts.filter((t) => t.id > seenToasts.current)
       if (fresh.length) {
         seenToasts.current = fresh[fresh.length - 1].id
-        setToasts((cur) => [...cur, ...fresh].slice(-3))
+        // 같은 제목은 새로 쌓지 않고 제자리에서 갱신, 화면에는 최대 MAX_TOASTS개
+        setToasts((cur) => {
+          const next = cur.map((t) => ({ ...t }))
+          for (const t of fresh) {
+            const same = next.findIndex((x) => x.title === t.title)
+            if (same >= 0) next[same] = t
+            else next.push(t)
+          }
+          return next.slice(-MAX_TOASTS)
+        })
       }
     }, 160)
     return () => window.clearInterval(id)
   }, [])
+
+  const evtOpen = !!(game.events.quiz || game.events.urgent)
+
+  // 퀴즈·긴급 손님 모달이 뜨면 남은 토스트를 비워 모달 위를 깔끔하게
+  useEffect(() => {
+    if (!evtOpen) return
+    game.clearToasts()
+    setToasts([])
+  }, [evtOpen])
 
   // toast expiry
   useEffect(() => {
@@ -254,7 +307,7 @@ export default function App() {
   void nextBranch
 
   return (
-    <div className="app">
+    <div className={`app${fever ? ' fever-on' : ''}`}>
       <div className="stage" ref={stageRef}>
         <canvas ref={canvasRef} className="scene" onPointerDown={onTap} />
 
@@ -368,13 +421,81 @@ export default function App() {
         </div>
       )}
 
+      {openPhoto && (() => {
+        const p = gallery.get(openPhoto)
+        if (!p) return null
+        const sp = speciesById(p.sp)
+        return (
+          <div className="photo-view-wrap" role="dialog" aria-label="폴라로이드 크게 보기" data-testid="photo-view">
+            <div className="photo-view">
+              <header className="pv-head">
+                <span className="pv-title">사진첩 · 폴라로이드 한 장</span>
+                <button
+                  className="icon-btn sm"
+                  data-testid="photo-close"
+                  aria-label="닫기"
+                  onClick={() => {
+                    setOpenPhoto(null)
+                    setConfirmDel(null)
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                </button>
+              </header>
+              <div className="pv-stage">
+                <PolaroidCanvas photo={p} big />
+              </div>
+              <p className="pv-note" data-testid="photo-note">“{p.note}”</p>
+              <ul className="pv-meta">
+                <li><span>품종</span><b>{sp.name}</b></li>
+                <li><span>촬영</span><b>{stamp(p.at)}</b></li>
+                <li><span>장소</span><b>{branchName(p.branchLv)} · {zoneName(p.zoneLv)}</b></li>
+                <li><span>소품</span><b>{p.acc ? accLabel(p.acc) : '없음'}</b></li>
+              </ul>
+              <div className="pv-acts">
+                <button
+                  className={`ghost ${p.locked ? 'on' : ''}`}
+                  data-testid="photo-lock"
+                  onClick={() => {
+                    gallery.toggleLock(p.id)
+                    force((n) => n + 1)
+                  }}
+                >
+                  {p.locked ? '🔒 잠금 해제' : '🔓 잠그기'}
+                </button>
+                {confirmDel === p.id ? (
+                  <>
+                    <button
+                      className="ghost danger"
+                      data-testid="photo-delete-confirm"
+                      onClick={() => {
+                        gallery.remove(p.id)
+                        setOpenPhoto(null)
+                        setConfirmDel(null)
+                        game.pushToast('폴라로이드를 지웠다냥', '사진첩에서 한 장이 사라졌습니다')
+                        force((n) => n + 1)
+                      }}
+                    >
+                      정말 지울까요?
+                    </button>
+                    <button className="ghost" data-testid="photo-delete-cancel" onClick={() => setConfirmDel(null)}>취소</button>
+                  </>
+                ) : (
+                  <button className="ghost danger" data-testid="photo-delete" onClick={() => setConfirmDel(p.id)}>삭제</button>
+                )}
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
       {panel && (
         <div className="sheet-wrap" onClick={() => setPanel(null)}>
           <section className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="grab" />
             <header className="sheet-head">
               <h2>
-                {panel === 'dex' && '고양이 손님 도감'}
+                {panel === 'dex' && (dexTab === 'album' ? '고양이 폴라로이드 사진첩' : '고양이 손님 도감')}
                 {panel === 'staff' && '사진관 직원'}
                 {panel === 'up' && '스튜디오 업그레이드'}
                 {panel === 'shop' && '상점 (테스트 버전)'}
@@ -388,6 +509,29 @@ export default function App() {
             <div className="sheet-body">
               {panel === 'dex' && (
                 <>
+                  <div className="album-tabs" role="tablist" aria-label="도감과 사진첩">
+                    <button
+                      role="tab"
+                      aria-selected={dexTab === 'dex'}
+                      className={`album-tab ${dexTab === 'dex' ? 'on' : ''}`}
+                      data-testid="tab-dex"
+                      onClick={() => setDexTab('dex')}
+                    >
+                      도감 <i>{dexCount} / {SPECIES.length}</i>
+                    </button>
+                    <button
+                      role="tab"
+                      aria-selected={dexTab === 'album'}
+                      className={`album-tab ${dexTab === 'album' ? 'on' : ''}`}
+                      data-testid="tab-album"
+                      onClick={() => setDexTab('album')}
+                    >
+                      사진첩 <i data-testid="album-tab-count">{gallery.photos.length} / {MAX_PHOTOS}</i>
+                    </button>
+                  </div>
+
+                  {dexTab === 'dex' && (
+                    <>
                   <p className="lead">사진을 찍어 준 손님은 자동으로 기록됩니다. 새 손님을 만나면 코인 보상이 옵니다.</p>
                   <div className="progress">
                     <div className="bar"><i style={{ width: `${(dexCount / SPECIES.length) * 100}%` }} /></div>
@@ -413,9 +557,82 @@ export default function App() {
                     <span>🐾 이 게임의 실제 모델 · 일산 대화역 <b>연화사진관</b></span>
                     <GuideLink source="dex" />
                   </div>
+                    </>
+                  )}
+
+                  {dexTab === 'album' && (
+                    <>
+                      <p className="lead">
+                        찰칵 소리가 남긴 한 컷. 새 손님·겨울 소품·피버 같은 순간은 알아서 담기고, 최대 {MAX_PHOTOS}장까지 모입니다.
+                        잠근 컷은 새 사진에 밀려나지 않습니다.
+                      </p>
+                      <div className="album-bar">
+                        <div className="progress">
+                          <div className="bar"><i style={{ width: `${(gallery.photos.length / MAX_PHOTOS) * 100}%` }} /></div>
+                          <span data-testid="album-count">{gallery.photos.length} / {MAX_PHOTOS}장</span>
+                        </div>
+                        <button
+                          className="ghost chip"
+                          data-testid="album-save-last"
+                          disabled={!gallery.lastShot}
+                          onClick={() => {
+                            const before = gallery.photos.length
+                            const entry = gallery.saveLast()
+                            if (!entry) {
+                              game.pushToast('사진첩이 꽉 찼다냥', '잠근 컷을 풀거나 하나 지운 뒤 다시 담아 달라냥')
+                            } else if (gallery.photos.length === before && gallery.photos[0] && gallery.photos[0].id === entry.id) {
+                              game.pushToast('이미 담아 둔 컷이다냥', entry.note)
+                            } else {
+                              game.pushToast('사진첩에 한 컷 담았다냥', entry.note)
+                            }
+                            force((n) => n + 1)
+                          }}
+                        >
+                          지금 컷 담기
+                        </button>
+                      </div>
+
+                      {gallery.photos.length === 0 ? (
+                        <div className="album-empty" data-testid="album-empty">
+                          <span aria-hidden>📷</span>
+                          <strong>아직 사진첩이 비었습니다</strong>
+                          <p>손님을 찰칵 찍으면 첫 폴라로이드가 여기에 붙습니다. 새 손님·겨울 소품·피버 컷은 알아서 담깁니다.</p>
+                        </div>
+                      ) : (
+                        <div className="album-grid" data-testid="album-grid">
+                          {gallery.photos.map((p) => (
+                            <button
+                              key={p.id}
+                              className={`pol-card ${p.locked ? 'locked' : ''}`}
+                              style={{ transform: `rotate(${p.tilt}deg)` }}
+                              data-testid={`album-card-${p.id}`}
+                              onClick={() => {
+                                setOpenPhoto(p.id)
+                                setConfirmDel(null)
+                              }}
+                            >
+                              <PolaroidCanvas photo={p} />
+                              {p.locked && (
+                                <i className="pol-lock" aria-hidden data-testid="album-lock-badge">
+                                  <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                                    <rect x="5" y="11" width="14" height="9" rx="2.4" />
+                                    <path d="M8.4 11V8.4a3.6 3.6 0 0 1 7.2 0V11" />
+                                  </svg>
+                                </i>
+                              )}
+                              {isStarShot(p) && <i className="pol-star" aria-hidden>★</i>}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <p className="note">
+                        사진은 이 브라우저에만 저장됩니다. 잠근 컷 {gallery.lockedCount}장 · 사진관을 초기화하면 사진첩도 함께 비워집니다.
+                      </p>
+                    </>
+                  )}
                 </>
               )}
-
               {panel === 'staff' && (
                 <>
                   <p className="lead">고양이 직원을 고용하면 손님이 더 자주 오고, 자동으로 찍고 벌어들입니다.</p>
@@ -555,6 +772,7 @@ export default function App() {
                     <div><small>찾아온 손님</small><strong>{game.fmt(s.spawned)}명</strong></div>
                     <div><small>여권 퀴즈</small><strong data-testid="quiz-record">{game.events.correct} / {game.events.correct + game.events.wrong} 정답</strong></div>
                     <div><small>긴급 응대</small><strong data-testid="urgent-record">{game.events.urgentDone}건</strong></div>
+                    <div><small>폴라로이드</small><strong data-testid="stat-album">{gallery.photos.length} / {MAX_PHOTOS}장</strong></div>
                   </div>
                   <div className="audio-box" data-testid="audio-settings">
                     <div className="audio-row">

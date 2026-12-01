@@ -191,6 +191,40 @@ async function run(tag, viewport, { shot } = {}) {
   const comboText = (await page.getByTestId('combo-badge').innerText().catch(() => '')).replace(/\s+/g, ' ')
   ok(`[${tag}] five quick clicks raise the combo badge`, /5\s*COMBO/.test(comboText), comboText)
 
+  // 추가 작업 D — 폴라로이드 사진첩이 PC·태블릿에서도 두 열로 들어오는지
+  await page.getByTestId('dock-dex').click()
+  await page.waitForTimeout(340)
+  await page.getByTestId('tab-album').click()
+  await page.waitForTimeout(420)
+  const album = await page.evaluate(() => {
+    const grid = document.querySelector('.album-grid')
+    const empty = document.querySelector('.album-empty')
+    const body = document.querySelector('.sheet-body')
+    const cards = [...document.querySelectorAll('.pol-card')].map((el) => el.getBoundingClientRect())
+    const b = body.getBoundingClientRect()
+    const cols = new Set(cards.map((r) => Math.round(r.left)))
+    return {
+      open: !!document.querySelector('.album-tabs'),
+      title: (document.querySelector('.sheet-head h2') || {}).textContent || '',
+      emptyShown: !!empty,
+      cards: cards.length,
+      cols: cols.size,
+      overflow: cards.some((r) => r.right > b.right + 1 || r.left < b.left - 1),
+      canvasHasPixels: cards.length ? (() => {
+        const c = document.querySelectorAll('.pol-canvas')[0]
+        const ctx = c.getContext('2d')
+        const d = ctx.getImageData(Math.floor(c.width / 2), Math.floor(c.height * 0.4), 1, 1).data
+        return d[3] > 0
+      })() : true,
+    }
+  })
+  ok(`[${tag}] the polaroid album opens next to the dex`, album.open && album.title.includes('폴라로이드'), album.title.trim())
+  ok(`[${tag}] album cards stay inside the sheet`, !album.overflow, `${album.cards}장 · ${album.cards ? album.cols + '열' : '빈 사진첩'}`)
+  ok(`[${tag}] polaroid cards are actually drawn`, album.canvasHasPixels, `cards=${album.cards} empty=${album.emptyShown}`)
+  await page.screenshot({ path: `${prefix}-album-${tag.split(' ')[0]}.png` })
+  await page.locator('.sheet-head button').click()
+  await page.waitForTimeout(240)
+
   const layout = await page.evaluate(() => {
     const dock = document.querySelector('.dock').getBoundingClientRect()
     const hud = document.querySelector('.hud').getBoundingClientRect()

@@ -26,6 +26,12 @@ await page.addInitScript(() => {
     const w = window
     if (w.__catStudio && w.__catStudio.events) {
       w.__catStudio.events.update = () => {}
+      // 토스트는 2개만 남으므로, 알림이 다른 토스트에 밀려도 확인할 수 있게 제목을 기록해 둔다
+      if (!w.__toastLog) {
+        w.__toastLog = []
+        const orig = w.__catStudio.pushToast.bind(w.__catStudio)
+        w.__catStudio.pushToast = (title, sub) => { w.__toastLog.push(title); return orig(title, sub) }
+      }
       clearInterval(timer)
     }
   }, 30)
@@ -332,6 +338,9 @@ await page.evaluate(() => {
 await page.waitForTimeout(320)
 let claimedNow = 0
 for (let i = 0; i < 4; i++) {
+  // 세트가 넘어갔으면 멈춘다 — 새 세트가 곧바로 달성될 수 있어 더 누르면 새 세트를 수령하게 된다
+  const now = await page.evaluate(() => ({ round: window.__catStudio.state.missions.round, claimed: window.__catStudio.state.missions.claimedCount }))
+  if (now.round > ms0.missionRound && now.claimed === 0) break
   const btn = page.locator('[data-testid="mission-claim"]:not([disabled])').first()
   if ((await btn.count()) === 0) break
   await btn.click()
@@ -340,7 +349,8 @@ for (let i = 0; i < 4; i++) {
 }
 const rolled = await st()
 ok('collecting every mission rolls the next set', rolled.missionRound === ms0.missionRound + 1 && rolled.missionClaimed === 0 && rolled.missions.length === 3 && rolled.missions.every((m) => !m.claimed && m.goal > 0 && m.progress < m.goal), JSON.stringify({ round: rolled.missionRound, claimed: rolled.missionClaimed, missions: rolled.missions }))
-ok('the new set is announced to the player', /새 미션 세트/.test((await page.locator('.toast').allTextContents()).join(' | ')), (await page.locator('.toast').allTextContents()).join(' | '))
+const toastLog = await page.evaluate(() => window.__toastLog || [])
+ok('the new set is announced to the player', toastLog.some((t) => /새 미션 세트/.test(t)), (await page.locator('.toast').allTextContents()).join(' | ') + ' · 기록: ' + toastLog.slice(-3).join(' / '))
 ok('the new set is a fresh three missions', rolled.missions.length === 3 && new Set(rolled.missions.map((m) => m.kind)).size === 3)
 await page.screenshot({ path: `${prefix}-missions-new.png` })
 await closeSheet()

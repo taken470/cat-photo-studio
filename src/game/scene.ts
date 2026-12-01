@@ -2039,13 +2039,93 @@ function drawCustomer(ctx: CanvasRenderingContext2D, g: Game, cat: Cat) {
   ctx.restore()
 }
 
-function drawBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, sc: number) {
-  const size = 8.6
-  ctx.font = font(size, 700)
-  const w = Math.min(132, ctx.measureText(text).width + 14)
-  const h = 18
+/**
+ * 말풍선 — 대사 30자까지 테두리 밖으로 넘치지 않게 두 줄까지 접어 그린다.
+ * 폭은 최대 168px(390 화면 기준 좌우 여유 4px씩), 높이는 줄 수에 따라 늘어난다.
+ */
+const BUBBLE_MAX_W = 168
+const BUBBLE_FONT = 8.6
+const BUBBLE_LINE_H = 12
+const BUBBLE_PAD_X = 7
+const BUBBLE_PAD_Y = 3
+const BUBBLE_MAX_LINES = 2
+
+/** 공백 단위로 접고, 공백 없는 긴 어절은 글자 단위로 끊는다 */
+function wrapBubble(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const lines: string[] = []
+  let cur = ''
+  const breakWord = (word: string) => {
+    let rest = word
+    while (ctx.measureText(rest).width > maxW && rest.length > 1) {
+      let i = rest.length - 1
+      while (i > 1 && ctx.measureText(rest.slice(0, i)).width > maxW) i -= 1
+      lines.push(rest.slice(0, i))
+      rest = rest.slice(i)
+    }
+    return rest
+  }
+  for (const word of text.split(' ')) {
+    const trial = cur ? cur + ' ' + word : word
+    if (ctx.measureText(trial).width <= maxW) {
+      cur = trial
+      continue
+    }
+    if (cur) {
+      lines.push(cur)
+      cur = ''
+    }
+    cur = breakWord(word)
+  }
+  if (cur) lines.push(cur)
+  if (!lines.length) lines.push('')
+  if (lines.length > BUBBLE_MAX_LINES) {
+    const kept = lines.slice(0, BUBBLE_MAX_LINES)
+    let last = kept[BUBBLE_MAX_LINES - 1]
+    while (last.length > 1 && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1)
+    kept[BUBBLE_MAX_LINES - 1] = last + '…'
+    return kept
+  }
+  return lines
+}
+
+/**
+ * 말풍선이 차지할 상자 — 그리기와 검사가 같은 계산을 쓴다.
+ * (오프스크린에 그려 보는 검사는 scripts/ui-fix-check.mjs)
+ */
+export interface BubbleLayout {
+  lines: string[]
+  w: number
+  h: number
+  bx: number
+  by: number
+}
+
+let measureCtx: CanvasRenderingContext2D | null = null
+
+/** 줄바꿈·상자 크기만 계산한다(그리지 않음) */
+export function bubbleLayout(text: string, x: number, y: number, ctx?: CanvasRenderingContext2D): BubbleLayout {
+  let c = ctx
+  if (!c) {
+    if (!measureCtx && typeof document !== 'undefined') {
+      measureCtx = document.createElement('canvas').getContext('2d')
+    }
+    c = measureCtx || undefined
+  }
+  if (!c) return { lines: [text], w: BUBBLE_MAX_W, h: BUBBLE_LINE_H + BUBBLE_PAD_Y * 2, bx: 4, by: 30 }
+  c.font = font(BUBBLE_FONT, 700)
+  const lines = wrapBubble(c, text, BUBBLE_MAX_W - BUBBLE_PAD_X * 2)
+  const textW = lines.reduce((m, l) => Math.max(m, c!.measureText(l).width), 0)
+  const w = Math.min(BUBBLE_MAX_W, Math.ceil(textW) + BUBBLE_PAD_X * 2)
+  const h = lines.length * BUBBLE_LINE_H + BUBBLE_PAD_Y * 2
   const bx = Math.max(4, Math.min(W - w - 4, x - w / 2))
   const by = Math.max(30, y - h)
+  return { lines, w, h, bx, by }
+}
+
+/** 말풍선 한 개를 그린다 — 검사(scripts/ui-fix-check.mjs)가 같은 함수로 오프스크린에 그려 본다 */
+export function drawBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, sc = 1) {
+  ctx.font = font(BUBBLE_FONT, 700)
+  const { lines, w, h, bx, by } = bubbleLayout(text, x, y, ctx)
   ctx.save()
   ctx.globalAlpha = 0.97
   ctx.fillStyle = '#FFFDF4'
@@ -2064,7 +2144,9 @@ function drawBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: n
   ctx.fillStyle = '#6B4F3A'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(text, bx + w / 2, by + h / 2 + 0.5)
+  lines.forEach((line, i) => {
+    ctx.fillText(line, bx + w / 2, by + BUBBLE_PAD_Y + BUBBLE_LINE_H * i + BUBBLE_LINE_H / 2 + 0.5)
+  })
   ctx.restore()
   void sc
 }

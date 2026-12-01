@@ -4,6 +4,7 @@ import { sfx } from './audio'
 import { bgm } from './bgm'
 import { EventDirector } from './events'
 import { funnelTotals, normalizeFunnel, type FunnelSource } from './funnel'
+import { gallery } from './gallery'
 import { feverLine, spotLine } from './dialogues'
 import { pickAccessoryForCat, type AccessoryId } from './costumes'
 import {
@@ -141,6 +142,8 @@ export const OFFLINE_EFFICIENCY = 0.12
 export const SHOT_INTERVAL = 1.9
 /** 연속 촬영 콤보가 끊기는 시간(ms) — 이 안에 다시 찍으면 콤보가 쌓인다 */
 export const COMBO_WINDOW_MS = 1600
+/** 화면에 동시에 보이는 토스트 최대 수 — 넘으면 오래된 것부터 사라진다 */
+export const MAX_TOASTS = 2
 
 export interface OfflineReport {
   /** 보상이 계산된 시간(초, 최대 8시간으로 잘림) */
@@ -568,8 +571,17 @@ export class Game {
   }
 
   pushToast(title: string, sub?: string) {
-    this.toasts.push({ id: this.toastId++, title, sub })
-    if (this.toasts.length > 3) this.toasts.shift()
+    // 같은 제목은 새로 쌓지 않고 기존 토스트를 갱신한다 — '셔터 예열 완료!' 연타로 상단이 가득 차지 않게
+    const entry = { id: this.toastId++, title, sub }
+    const same = this.toasts.findIndex((t) => t.title === title)
+    if (same >= 0) this.toasts[same] = entry
+    else this.toasts.push(entry)
+    if (this.toasts.length > MAX_TOASTS) this.toasts.splice(0, this.toasts.length - MAX_TOASTS)
+  }
+
+  /** 퀴즈·긴급 손님 모달이 뜰 때처럼 화면을 비워야 할 때 남은 토스트를 모두 지운다 */
+  clearToasts() {
+    this.toasts = []
   }
 
   // ---- player actions ------------------------------------------------------
@@ -636,13 +648,15 @@ export class Game {
     this.pokeMissions('combo', combo, 'max')
   }
 
-  takePhoto(cat: Cat, ratio = 1): number {
+  takePhoto(cat: Cat, ratio = 1, by: 'tap' | 'staff' = 'tap'): number {
     const value = Math.round(this.photoValue(cat.sp) * ratio)
     cat.happy = 1.8
     cat.photoFlash = 1
     this.say(cat, ratio < 1 ? '혼자 셀카로 찍었다냥' : spotLine(cat.sp.id, 'shoot'), 1700, true)
     this.earn(value, cat.x, cat.y - 60, 'photo')
     this.state.photos += 1
+    // 사진첩 — 이번 컷을 폴라로이드로 남긴다 (새 손님·소품·피버 같은 순간은 반드시 담긴다)
+    this.galleryShot(cat, by === 'staff' ? 'shooter' : ratio < 1 ? 'selfie' : 'shutter')
     this.dirty = true
     this.pokeMissions('shots', 1)
     this.flash = Math.max(this.flash, 0.95)
@@ -670,6 +684,35 @@ export class Game {
     this.dirty = true
     this.advanceQueue()
     return value
+  }
+
+  /**
+   * 사진첩 저장 — 촬영 순간의 품종·소품·포토존·피버 상태를 그대로 담는다.
+   * 코스튬 팩의 cat.accessory(또는 acc)를 읽어 소품까지 사진에 남는다.
+   */
+  private galleryShot(cat: Cat, kind: 'shutter' | 'selfie' | 'shooter') {
+    const s = this.state
+    const worn = cat as Cat & { accessory?: string | null; acc?: string | null }
+    const entry = gallery.capture({
+      sp: cat.sp.id,
+      acc: worn.accessory ?? worn.acc ?? null,
+      zoneLv: s.zoneLv,
+      lightLv: s.lightLv,
+      decorLv: s.decorLv,
+      branchLv: s.branchLv,
+      backdrop: !!s.shopOwned.backdrop,
+      fever: this.isFever,
+      firstMeet: !s.dex[cat.sp.id],
+      kind,
+      at: Date.now(),
+    })
+    // 처음 사진첩이 열린 날 한 번만 — 도감 탭 안에 사진첩이 있다는 걸 알려 준다
+    if (entry && !s.tutorial.album) {
+      s.tutorial.album = true
+      this.dirty = true
+      this.pushToast('사진첩에 한 컷 담았다냥', '도감 탭의 사진첩에서 크게 볼 수 있다냥')
+    }
+    return entry
   }
 
   /** 이번 촬영의 콤보 번호(1부터) — COMBO_WINDOW_MS 안에 이어 찍으면 올라간다 */
@@ -844,6 +887,7 @@ export class Game {
     this.comboSeq = 0
     this.lastDoorbellAt = 0
     this.events.reset()
+    gallery.clear()
     this.offlineReport = null
     this.spawnTimer = 0.4
     this.seedCats()
@@ -997,7 +1041,7 @@ export class Game {
       this.shootTimer -= dt
       if (this.shootTimer <= 0) {
         const sitting = this.cats.find((c) => c.phase === 'sit')
-        if (sitting) this.takePhoto(sitting)
+        if (sitting) this.takePhoto(sitting, 1, 'staff')
         else this.shootTimer = 0.7
       }
     }
