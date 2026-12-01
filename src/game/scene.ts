@@ -1022,6 +1022,7 @@ function drawCameraRig(ctx: CanvasRenderingContext2D, g: Game) {
 function drawStool(ctx: CanvasRenderingContext2D, g: Game) {
   const x = SEAT.x
   const y = SEAT.y + 6
+  const seated = g.cats.some((c) => c.phase === 'sit')
   shadow(ctx, x, y + 20, 20, 5, 0.12)
   // legs
   ctx.strokeStyle = C.woodDark
@@ -1049,6 +1050,49 @@ function drawStool(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.fillStyle = '#EFD3B4'
     rr(ctx, x + 22, y + 8, 18, 8, 3)
     ctx.fill()
+  }
+
+  // 촬영대 강조: 손님이 앉으면 실선 링이 은은하게 숨쉬고, 비었으면 점선 가이드
+  ctx.save()
+  ctx.globalAlpha = seated ? 0.42 + Math.sin(g.time * 2.6) * 0.16 : 0.26
+  ctx.strokeStyle = seated ? '#F0805F' : 'rgba(190, 140, 100, 0.85)'
+  ctx.lineWidth = seated ? 2 : 1.4
+  if (!seated) ctx.setLineDash([4, 4])
+  ctx.beginPath()
+  ctx.ellipse(x, y + 3, 23, 9, 0, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+
+  // 셔터 예열 게이지 — 손님이 없을 때 탭하면 차오른다
+  if (!seated && g.warm > 0.02) {
+    const r = 26
+    const a0 = -Math.PI * 0.75
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = 'rgba(150, 120, 95, 0.2)'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(x, y + 1, r, a0, a0 + Math.PI * 1.5)
+    ctx.stroke()
+    ctx.strokeStyle = g.warm >= 1 ? '#E4762F' : '#F0A05F'
+    ctx.beginPath()
+    ctx.arc(x, y + 1, r, a0, a0 + Math.PI * 1.5 * g.warm)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  // 아직 첫 세 장 전이라면 촬영대에 부드러운 유도 후광
+  if (g.state.photos < 3) {
+    ctx.save()
+    ctx.globalAlpha = 0.14 + Math.sin(g.time * 2.1) * 0.06
+    const halo = ctx.createRadialGradient(x, y - 8, 4, x, y - 8, 62)
+    halo.addColorStop(0, 'rgba(255, 214, 170, 0.95)')
+    halo.addColorStop(1, 'rgba(255, 214, 170, 0)')
+    ctx.fillStyle = halo
+    ctx.beginPath()
+    ctx.ellipse(x, y - 8, 62, 48, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
   }
 }
 

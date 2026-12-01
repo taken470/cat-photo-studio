@@ -29,6 +29,7 @@ const st = () => page.evaluate(() => {
     coins: s.coins, photos: s.photos, camLv: s.camLv, lightLv: s.lightLv, zoneLv: s.zoneLv, decorLv: s.decorLv,
     staff: s.staff, dex: Object.keys(s.dex), shop: s.shop, shopOwned: s.shopOwned, muted: s.muted, fever: g.isFever,
     cats: g.cats.length, spawns: s.spawned, branchLv: s.branchLv, feverReady: s.feverReady,
+    warm: g.warm, earlyBonus: g.earlyBonus, offline: g.offlineReport,
   }
 })
 const closeSheet = async () => {
@@ -60,6 +61,8 @@ const s0 = await st()
 ok('loads with the studio scene', await page.locator('canvas.scene').isVisible())
 ok('cats are already inside', s0.cats >= 1, 'cats=' + s0.cats)
 ok('a fresh save starts at 0 coins', live ? true : s0.coins === 0, 'coins=' + s0.coins)
+ok('the onboarding badge points at the photo stool', await page.locator('[data-testid="onboarding-badge"]').isVisible())
+ok('the early price boost is advertised in the HUD', /초반/.test(await page.getByTestId('rate-line').innerText()), await page.getByTestId('rate-line').innerText())
 
 // ---- tap the photo zone ---------------------------------------------------
 await tap(12)
@@ -69,9 +72,18 @@ const s1 = await st()
 ok('tapping earns coins', s1.coins > 0, `${s0.coins} -> ${s1.coins}`)
 ok('tapping takes photos of seated cats', s1.photos >= 1, 'photos=' + s1.photos)
 ok('the dex records the first customer', s1.dex.length >= 1, s1.dex.join(','))
+ok('first photos get the early price boost', s1.earlyBonus === 1.4, 'earlyBonus=' + s1.earlyBonus + ' photos=' + s1.photos)
 
 // ---- upgrade the camera ---------------------------------------------------
 await earn(200)
+// 세 장을 채워야 초반 안내가 꺼지는지 보기 위해 촬영을 마저 채운다
+for (let i = 0; i < 40 && (await page.evaluate(() => window.__catStudio.state.photos)) < 3; i++) {
+  await page.mouse.click(196, 430)
+  await page.waitForTimeout(420)
+}
+const beforeUp = await st()
+ok('the onboarding badge retires after three photos', beforeUp.photos >= 3 && (await page.locator('[data-testid="onboarding-badge"]').count()) === 0, 'photos=' + beforeUp.photos)
+ok('the upgrade tab hints once the first upgrade is affordable', (await page.locator('[data-testid="up-hint"]').count()) > 0)
 await page.getByTestId('dock-up').click()
 await page.waitForTimeout(400)
 await page.screenshot({ path: `${prefix}-upgrade.png` })
@@ -82,6 +94,8 @@ if ((await camBtn.count()) && !(await camBtn.isDisabled())) {
 }
 const s2 = await st()
 ok('camera upgrade applies', s2.camLv >= 1, 'camLv=' + s2.camLv + ' coins=' + s2.coins)
+ok('the early price boost ends after the first upgrade', s2.earlyBonus === 1, 'earlyBonus=' + s2.earlyBonus)
+ok('the upgrade hint badge clears once the tab is opened', (await page.locator('[data-testid="up-hint"]').count()) === 0)
 await closeSheet()
 
 // ---- hire the shooter -----------------------------------------------------
@@ -143,7 +157,25 @@ if (!(await st()).fever) {
 const s5 = await st()
 ok('fever time starts', s5.fever === true)
 ok('the fever button locks during the boost', await page.getByTestId('fever').isDisabled())
+const feverOn = (await page.getByTestId('fever').innerText()).replace(/\s+/g, ' ')
+ok('the fever button marks the running boost', /🔥/.test(feverOn), feverOn)
 await page.screenshot({ path: `${prefix}-fever.png` })
+
+// 쿨다운 표기: 숫자만이 아니라 '대기 N초'로 구분되는지
+await page.evaluate(() => { window.__catStudio.state.feverEnd = 0 })
+await page.waitForTimeout(400)
+const feverCool = (await page.getByTestId('fever').innerText()).replace(/\s+/g, ' ')
+ok('the fever cooldown reads 대기 N초', /대기\s*\d+초/.test(feverCool), feverCool)
+
+// ---- empty-stool tap feedback --------------------------------------------
+const warm = await page.evaluate(() => {
+  const g = window.__catStudio
+  g.cats = g.cats.filter((c) => c.phase !== 'sit')
+  const before = g.warm
+  g.tapScene(196, 420)
+  return { before, after: g.warm }
+})
+ok('tapping with no customer charges the shutter gauge', warm.after > warm.before, JSON.stringify(warm))
 
 // ---- persistence ---------------------------------------------------------
 const beforeReload = await st()
@@ -170,6 +202,32 @@ if (!live) {
   ok('reset asks before wiping', (await page.evaluate(() => window.__catStudio.state.coins)) > 0)
 }
 await closeSheet()
+
+// ---- offline idle reward -------------------------------------------------
+const beforeOffline = await st()
+await page.evaluate(() => {
+  // 게임 루프가 방금 되돌려 저장하지 않도록 업데이트를 멈춰 두고,
+  // 12시간 전에 마지막 저장이 있었던 것으로 위장한다.
+  window.__catStudio.update = () => {}
+  window.__catStudio.saveNow = () => {}
+  const k = 'cat-photo-studio-tycoon-v1'
+  const d = JSON.parse(localStorage.getItem(k) || '{}')
+  d.savedAt = Date.now() - 12 * 60 * 60 * 1000
+  localStorage.setItem(k, JSON.stringify(d))
+})
+await page.reload({ waitUntil: 'networkidle' })
+await page.waitForTimeout(1600)
+const sOff = await st()
+ok('coming back after a long break pays offline income', sOff.coins > beforeOffline.coins, `${beforeOffline.coins} -> ${sOff.coins}`)
+ok('the welcome-back card explains the payout', await page.locator('[data-testid="offline-reward"]').isVisible())
+ok('the offline payout is capped at 8 hours', !!sOff.offline && sOff.offline.seconds === 8 * 3600, JSON.stringify(sOff.offline))
+await page.screenshot({ path: `${prefix}-offline.png` })
+await page.locator('[data-testid="offline-reward"] .buy').click()
+await page.waitForTimeout(300)
+ok('the welcome-back card can be dismissed', (await page.locator('[data-testid="offline-reward"]').count()) === 0)
+await page.reload({ waitUntil: 'networkidle' })
+await page.waitForTimeout(1500)
+ok('the offline payout is paid only once', (await page.locator('[data-testid="offline-reward"]').count()) === 0)
 
 // final hero shot
 await page.waitForTimeout(3500)

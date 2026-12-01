@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { game } from './game/engine'
+import { fmtDuration, game } from './game/engine'
 import { BRANCHES, SHOP, SPECIES, STAFF, TRACKS, type Species } from './game/data'
 import { render } from './game/scene'
 import { drawCat } from './game/drawCats'
@@ -97,6 +97,7 @@ export default function App() {
   const [toasts, setToasts] = useState<{ id: number; title: string; sub?: string }[]>([])
   const seenToasts = useRef(0)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [offline, setOffline] = useState(() => game.offlineReport)
 
   // main loop
   useEffect(() => {
@@ -172,6 +173,21 @@ export default function App() {
     return () => window.clearTimeout(id)
   }, [toasts])
 
+  // offline reward card dismisses itself so it never blocks play
+  useEffect(() => {
+    if (!offline) return
+    const id = window.setTimeout(() => {
+      game.offlineReport = null
+      setOffline(null)
+    }, 9000)
+    return () => window.clearTimeout(id)
+  }, [offline])
+
+  const closeOffline = () => {
+    game.offlineReport = null
+    setOffline(null)
+  }
+
   const onTap = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -195,6 +211,14 @@ export default function App() {
   const perShot = Math.round(3 * game.mult)
   const topProduct = Object.entries(s.shop).sort((a, b) => b[1] - a[1])[0]
   const shopClicks = Object.values(s.shop).reduce((a, b) => a + b, 0)
+  // 초반 안내: 첫 세 장 전에는 촬영대 위 안내 배지, 그 뒤 업그레이드가 가능해지면 탭 배지
+  const showCoach = s.photos < 3
+  const nextCosts = TRACKS
+    .map((tr) => tr.levels[s[`${tr.key}Lv` as 'camLv' | 'lightLv' | 'zoneLv' | 'decorLv'] + 1]?.cost)
+    .filter((v): v is number => typeof v === 'number')
+  const cheapestUpgrade = nextCosts.length ? Math.min(...nextCosts) : null
+  const upHint = !showCoach && !s.tutorial.upHintSeen && cheapestUpgrade !== null && s.coins >= cheapestUpgrade
+  void nextBranch
 
   return (
     <div className="app">
@@ -206,19 +230,22 @@ export default function App() {
             <span className="coin-ico" aria-hidden>₩</span>
             <div className="coin-text">
               <strong className={coinsPulse % 2 ? 'bump' : ''} data-testid="coins">{game.fmt(s.coins)}</strong>
-              <small>{BRANCHES[s.branchLv].short} · 사진 단가 ×{game.mult.toFixed(1)}</small>
+              <small data-testid="rate-line">
+                {BRANCHES[s.branchLv].short} · 사진 단가 ×{game.mult.toFixed(1)}
+                {game.earlyBonus > 1 && <span className="early-chip"> · 초반 +{Math.round((game.earlyBonus - 1) * 100)}%</span>}
+              </small>
             </div>
           </div>
           <div className="hud-right">
             <button
-              className={`fever ${fever ? 'on' : ''}`}
+              className={`fever ${fever ? 'on' : ''} ${!fever && feverCd > 0 ? 'cooling' : ''}`}
               data-testid="fever"
               onClick={() => game.startFever()}
               disabled={fever || feverCd > 0}
-              aria-label="피버 타임"
+              aria-label={fever ? `피버 타임 진행 중 ${game.feverLeft()}초` : feverCd > 0 ? `피버 대기 ${feverCd}초` : '피버 타임'}
             >
-              <span className="fever-emoji" aria-hidden>✦</span>
-              <span>{fever ? `${game.feverLeft()}초` : feverCd > 0 ? `${feverCd}초` : '피버'}</span>
+              <span className="fever-emoji" aria-hidden>{fever ? '🔥' : '✦'}</span>
+              <span>{fever ? `${game.feverLeft()}초` : feverCd > 0 ? `대기 ${feverCd}초` : '피버'}</span>
             </button>
             <button
               className="icon-btn"
@@ -252,23 +279,53 @@ export default function App() {
           ))}
         </div>
 
+        {showCoach && (
+          <div className="coach" data-testid="onboarding-badge" role="status">
+            <b>👆 고양이 손님을 톡톡 눌러 사진을 찍어보세요!</b>
+            <span>
+              {s.photos === 0 ? '첫 사진을 남겨 보세요' : `${s.photos}장 완료 · ${3 - s.photos}장 남았습니다`}
+              {' · '}3장을 찍으면 첫 업그레이드가 열립니다
+            </span>
+          </div>
+        )}
+
         <nav className="dock">
           {DOCK.map((d) => (
             <button
               key={d.key}
               className={`dock-btn ${panel === d.key ? 'active' : ''}`}
               data-testid={`dock-${d.key}`}
-              onClick={() => setPanel(panel === d.key ? null : d.key)}
+              onClick={() => {
+                setPanel(panel === d.key ? null : d.key)
+                if (d.key === 'up') game.seenUpgradeHint()
+              }}
             >
               <span className="dock-ico">{ICONS[d.key]}</span>
               <span>{d.label}</span>
               {d.key === 'dex' && <i className="dot">{dexCount}/{SPECIES.length}</i>}
               {d.key === 'staff' && !s.staff.shooter && <i className="dot hint">!</i>}
-              {d.key === 'up' && <i className="dot">{s.camLv + s.lightLv + s.zoneLv + s.decorLv}</i>}
+              {d.key === 'up' && upHint && <i className="dot hint soft" data-testid="up-hint">!</i>}
+              {d.key === 'up' && !upHint && <i className="dot">{s.camLv + s.lightLv + s.zoneLv + s.decorLv}</i>}
             </button>
           ))}
         </nav>
       </div>
+
+      {offline && (
+        <div className="offline-wrap" data-testid="offline-reward" onClick={closeOffline}>
+          <div className="offline-card" onClick={(e) => e.stopPropagation()}>
+            <em aria-hidden>🐾</em>
+            <strong>다녀오신 사이에도 찰칵!</strong>
+            <p>
+              촬영냥이 <b>{offline.photos}장</b>을 찍어 <b>₩{won(offline.coins)}</b>을 벌어 두었사옵니다.
+              <br />
+              {fmtDuration(offline.seconds)} 동안의 수익
+              {offline.away > offline.seconds + 1 ? ' · 8시간까지만 인정되옵니다' : ''}
+            </p>
+            <button className="buy" onClick={closeOffline}>고맙다냥 · 확인</button>
+          </div>
+        </div>
+      )}
 
       {panel && (
         <div className="sheet-wrap" onClick={() => setPanel(null)}>

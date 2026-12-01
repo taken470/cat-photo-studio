@@ -584,7 +584,157 @@ button { font-family: inherit; }
 .ghost:active { transform: scale(0.97); }
 .confirm { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--ink-soft); flex-wrap: wrap; }
 
+/* ------------------------------------------------------- 초반 안내 배지 */
+
+.coach {
+  position: absolute;
+  z-index: 6;
+  left: 56%;
+  bottom: 26%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 40px);
+  padding: 8px 13px 9px;
+  border-radius: 14px;
+  background: rgba(255, 252, 243, 0.96);
+  border: 1.6px dashed rgba(240, 128, 95, 0.55);
+  box-shadow: 0 8px 18px rgba(140, 100, 70, 0.16);
+  text-align: center;
+  pointer-events: none;
+  animation: coachFloat 2.2s ease-in-out infinite;
+}
+.coach b {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--coral-deep);
+  line-height: 1.35;
+}
+.coach span {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  line-height: 1.35;
+}
+.coach::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-bottom-color: rgba(255, 252, 243, 0.96);
+}@keyframes coachFloat {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, -4px); }
+}
+
+/* ------------------------------------------------ 오프라인 방치 보상 카드 */
+
+.offline-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(74, 54, 40, 0.3);
+  animation: fadeIn 0.2s ease;
+}
+
+.offline-card {
+  width: 100%;
+  max-width: 300px;
+  background: linear-gradient(180deg, #fffcf4, #fff3e2);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  border-radius: 20px;
+  box-shadow: 0 16px 40px rgba(110, 80, 55, 0.28);
+  padding: 18px 16px 14px;
+  text-align: center;
+  animation: toastIn 0.24s ease;
+}
+.offline-card em {
+  font-style: normal;
+  font-size: 26px;
+  line-height: 1;
+}
+.offline-card strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.offline-card p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+.offline-card b { color: var(--coral-deep); }
+.offline-card .buy {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px;
+  font-size: 12px;
+}
+
+/* -------------------------------------------------------------- 초반 단가 */
+
+.early-chip {
+  color: var(--coral-deep) !important;
+  font-weight: 800 !important;
+}
+
+/* --------------------------------------------------- 피버 쿨다운 표기 */
+
+.fever.cooling {
+  background: rgba(255, 252, 242, 0.9);
+  color: #a8876a;
+  box-shadow: inset 0 0 0 1px rgba(168, 135, 106, 0.18);
+  font-size: 11.5px;
+}
+
+/* ------------------------------------------------------ 업그레이드 안내 */
+
+.dock-btn .dot.hint.soft {
+  background: #f7c9a8;
+  color: #8a5a33;
+  animation: none;
+  box-shadow: 0 0 0 3px rgba(247, 201, 168, 0.32);
+}
+
+/* ------------------------------------------------------ desktop / tablet */
+/*
+  데스크톱·태블릿 백지 버그 수정:
+  예전에는 body 를 grid + place-items:center 로 두어 #root 가 내용 크기(fit-content)로 줄었고,
+  그 안의 .app 이 width:100% 를 풀어낼 기준 폭이 없어져 폭 0 으로 찌그러졌다(화면 백지).
+  이제 #root 가 폭·높이를 100% 로 확보한 flex 컨테이너가 되어 .app(최대 430px)을 가운데 둔다.
+*/
 @media (min-width: 500px) {
-  body { display: grid; place-items: center; background: radial-gradient(circle at 50% 20%, #fbf0df, #ecd7ba); }
-  .app { height: min(920px, calc(100dvh - 32px)); border-radius: 30px; overflow: hidden; }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 20%, #fbf0df, #ecd7ba);
+  }
+  #root {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .app {
+    flex: 0 1 430px;
+    width: 100%;
+    height: min(920px, calc(100dvh - 32px));
+    border-radius: 30px;
+    overflow: hidden;
+  }
 }

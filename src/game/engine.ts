@@ -92,6 +92,34 @@ export const CAM_MULT = [1, 2.2, 4.5, 9]
 export const LIGHT_MULT = [1, 1.6, 2.4]
 export const ZONE_MULT = [1, 1.5, 2.2]
 
+/** 초반 사진 단가 보너스 — 첫 업그레이드 전까지 찍는 맛을 살린다 */
+export const EARLY_BOOST = 1.4
+/** 오프라인 방치 보상: 1분 이상 자리를 비웠을 때만, 최대 8시간까지 */
+export const OFFLINE_MIN_SEC = 60
+export const OFFLINE_MAX_SEC = 8 * 60 * 60
+/** 방치 중에는 실제 플레이 속도의 12%만큼만 일한다(하룻밤 ≈ 한 시간 플레이 분량) */
+export const OFFLINE_EFFICIENCY = 0.12
+/** 촬영냥이 한 장을 찍는 데 걸리는 시간(초) — 방치 수익 계산 기준 */
+export const SHOT_INTERVAL = 1.9
+
+export interface OfflineReport {
+  /** 보상이 계산된 시간(초, 최대 8시간으로 잘림) */
+  seconds: number
+  coins: number
+  photos: number
+  /** 실제로 자리를 비운 시간(초) — 8시간 캡에 걸렸는지 표시용 */
+  away: number
+}
+
+export const fmtDuration = (sec: number) => {
+  const v = Math.max(0, Math.floor(sec))
+  const h = Math.floor(v / 3600)
+  const m = Math.floor((v % 3600) / 60)
+  if (h > 0) return m > 0 ? `${h}시간 ${m}분` : `${h}시간`
+  if (m > 0) return `${m}분`
+  return `${v}초`
+}
+
 export type CatPhase = 'enter' | 'queue' | 'toSeat' | 'sit' | 'toRetouch' | 'retouch' | 'toPrint' | 'print' | 'leave' | 'gone'
 
 export interface Waypoint { x: number; y: number }
@@ -164,6 +192,10 @@ export class Game {
   shotBeat = 0
   golden: { x: number; y: number; dir: 1 | -1; t: number } | null = null
   toasts: Toast[] = []
+  /** 셔터 예열 게이지(0~1) — 손님이 없을 때 탭하면 차오른다 */
+  warm = 0
+  /** 이번에 열 때 지급된 오프라인 방치 보상 */
+  offlineReport: OfflineReport | null = null
   dirty = false
   lastSave = 0
   private toastId = 1
@@ -171,8 +203,70 @@ export class Game {
 
   constructor() {
     this.state = loadState()
+    this.offlineReport = this.collectOffline()
     this.seedCats()
     this.applyShopVisuals()
+    if (this.offlineReport) {
+      const r = this.offlineReport
+      this.pushToast(
+        `자리를 비운 사이 촬영냥이 ${r.photos}장을 찍었사옵니다`,
+        `${fmtDuration(r.seconds)} · +${this.fmt(r.coins)} 코인`,
+      )
+    }
+  }
+
+  /** 손님 종류 가중 평균 사진값(업그레이드 배율 제외) */
+  private avgReward() {
+    const total = SPECIES.reduce((a, s) => a + s.weight, 0)
+    if (total <= 0) return 0
+    const sum = SPECIES.reduce((a, s) => a + s.reward * s.weight, 0)
+    return sum / total
+  }
+
+  /** 자리를 비우지 않고 놀았을 때의 초당 수익(촬영냥 기준) */
+  get idlePerSecond() {
+    const s = this.state
+    if (!s.staff.shooter) return 0
+    const per = this.avgReward() * this.mult + (s.staff.print ? 2 : 0)
+    return per / SHOT_INTERVAL
+  }
+
+  /**
+   * 마지막 저장 시각과 지금의 차이로 오프라인 수익을 계산한다.
+   * 저장 기록이 없거나 1분 미만이면 지급하지 않고, 8시간을 넘기면 8시간까지만 인정한다.
+   */
+  private collectOffline(): OfflineReport | null {
+    const savedAt = Number(this.state.savedAt)
+    if (!Number.isFinite(savedAt) || savedAt <= 0) return null
+    const away = (Date.now() - savedAt) / 1000
+    if (!Number.isFinite(away) || away < OFFLINE_MIN_SEC) return null
+    const seconds = Math.min(away, OFFLINE_MAX_SEC)
+    const rate = this.idlePerSecond
+    if (!Number.isFinite(rate) || rate <= 0) return null
+    const coins = Math.floor(rate * seconds * OFFLINE_EFFICIENCY)
+    if (coins < 1) return null
+    const photos = Math.max(1, Math.floor((seconds / SHOT_INTERVAL) * OFFLINE_EFFICIENCY))
+    this.state.coins += coins
+    this.state.totalEarned += coins
+    this.state.photos += photos
+    this.dirty = true
+    // 지금 바로 저장해야 새로고침해도 같은 보상이 두 번 들어가지 않는다
+    saveState(this.state)
+    return { seconds, coins, photos, away }
+  }
+
+  /** 첫 업그레이드 전에는 사진 단가를 조금 더 쳐준다 */
+  get earlyBonus() {
+    const s = this.state
+    const lv = s.camLv + s.lightLv + s.zoneLv + s.decorLv
+    return lv === 0 ? EARLY_BOOST : 1
+  }
+
+  /** 업그레이드 탭 안내 배지를 이미 봤다면 다시 띄우지 않는다 */
+  seenUpgradeHint() {
+    if (this.state.tutorial.upHintSeen) return
+    this.state.tutorial.upHintSeen = true
+    this.dirty = true
   }
 
   private seedCats() {
@@ -267,7 +361,7 @@ export class Game {
 
   photoValue(sp: Species) {
     const extra = this.state.staff.print ? 2 : 0
-    return Math.round(sp.reward * this.mult) + extra
+    return Math.round(sp.reward * this.mult * this.earlyBonus) + extra
   }
 
   fmt(n: number) {
@@ -319,8 +413,21 @@ export class Game {
     if (sitting) {
       this.takePhoto(sitting, 1)
     } else {
+      // 손님이 없어도 셔터 예열 게이지가 차오른다 — 게이지가 가득 차면 보너스 한 장
+      this.warm = Math.min(1, this.warm + 0.34)
       this.earn(this.tapValue, x, y - 10, 'tap')
       this.burst(x, y - 8, 2, 'coin')
+      this.floats.push({
+        x: SEAT.x, y: SEAT.y - 16,
+        text: this.warm >= 1 ? '셔터 예열 완료!' : `셔터 예열 ${Math.round(this.warm * 100)}%`,
+        life: 0, max: 0.9, color: this.warm >= 1 ? '#E4762F' : '#B98A4A', size: 10,
+      })
+      if (this.warm >= 1) {
+        this.warm = 0
+        this.earn(this.tapValue * 2, SEAT.x, SEAT.y - 26, 'tap')
+        this.burst(SEAT.x, SEAT.y - 20, 5, 'sparkle')
+        this.pushToast('셔터 예열 완료!', '다음 손님은 예열된 셔터로 바로 찰칵')
+      }
       const q = this.cats.find((c) => c.phase === 'queue' || c.phase === 'enter')
       if (q) this.say(q, q.sp.requests[0], 1800)
     }
@@ -492,6 +599,8 @@ export class Game {
     this.floats = []
     this.toasts = []
     this.golden = null
+    this.warm = 0
+    this.offlineReport = null
     this.spawnTimer = 0.4
     this.seedCats()
     this.dirty = true
@@ -546,6 +655,7 @@ export class Game {
     const s = this.state
     this.flash = Math.max(0, this.flash - dt * 3.2)
     this.shotBeat = Math.max(0, this.shotBeat - dt * 2.4)
+    if (!this.cats.some((c) => c.phase === 'sit')) this.warm = Math.max(0, this.warm - dt * 0.09)
     this.feverGlow = this.isFever ? Math.min(1, this.feverGlow + dt * 2) : Math.max(0, this.feverGlow - dt * 2)
 
     const active = this.cats.filter((c) => c.phase !== 'leave' && c.phase !== 'gone').length
