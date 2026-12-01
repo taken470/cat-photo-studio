@@ -208,6 +208,8 @@ ok('오답 위로 코인 = 단가 × 2', consolation === quizStart.tap * 2, `+${
 ok('여권 규정 팁 표시', wrongText.includes(wrongStart.tip.slice(0, 12)), wrongStart.tip.slice(0, 24) + '…')
 ok('연화사진관 현장 팁 표시', wrongText.includes(wrongStart.note.slice(0, 8)), wrongStart.note.slice(0, 18) + '…')
 ok('오답 기록 누적', afterWrong.wrong === wrongStart.before.wrong + 1)
+ok('오답 결과 카드에도 연화사진관 규격 가이드 링크', (await page.locator('[data-testid=quiz-result] [data-testid=funnel-quiz]').count()) === 1,
+  await page.locator('[data-testid=funnel-quiz]').getAttribute('href'))
 await page.locator('[data-testid=quiz-next]').click()
 await page.waitForSelector('[data-testid=event-quiz]', { state: 'detached', timeout: 4000 })
 
@@ -249,7 +251,11 @@ ok('긴급 대박 보너스 = 단가 × 14~24', bonus >= urgentStart.tap * urgen
 ok('긴급 성공 시 피버 단축', afterUrgent.feverReady <= urgentStart.before.feverReady - 14900,
   `${Math.round((urgentStart.before.feverReady - afterUrgent.feverReady) / 1000)}초 단축`)
 ok('긴급 응대 기록 누적', afterUrgent.urgentDone === urgentStart.before.done + 1)
+const urgentFunnel = page.locator('[data-testid=urgent-result] [data-testid=funnel-urgent]')
+ok('긴급 완료 카드에 연화사진관 규격 가이드 링크', (await urgentFunnel.count()) === 1, await urgentFunnel.getAttribute('href'))
 await page.waitForTimeout(3400)
+ok('링크를 위해 결과 카드는 6초 동안 머문다', (await snapshot()).urgentOpen)
+await page.waitForTimeout(3000)
 ok('성공 결과는 잠시 뒤 자동으로 닫힘', !(await snapshot()).urgentOpen)
 
 const failCase = await G(() => {
@@ -263,7 +269,7 @@ const failCase = await G(() => {
 const afterFail = await snapshot()
 ok('시간 초과 시 실패 처리', failCase.ok === false && failCase.taps === 1, `${failCase.taps}회 두드림`)
 ok('실패에는 보너스 없음', afterFail.correct === afterRight.correct && afterFail.wrong === afterWrong.wrong, '코인 변화 없음')
-await page.waitForTimeout(3300)
+await page.waitForTimeout(6300)
 await dismiss()
 
 // --------------------------------------------------------- 6. 인게임 말풍선

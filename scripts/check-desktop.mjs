@@ -149,6 +149,31 @@ async function run(tag, viewport, { shot } = {}) {
   }
   ok(`[${tag}] all five dock panels open`, opened === panels.length, 'opened=' + opened)
 
+  // 4단계 — 여권 가이드 유입 카드가 PC·태블릿 폭에서도 시트 안에 들어오는지
+  await page.getByTestId('dock-branch').click()
+  await page.waitForTimeout(340)
+  const modelFit = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="model-card"]')
+    const link = document.querySelector('[data-testid="funnel-branch"]')
+    const body = document.querySelector('.sheet-body')
+    if (!card || !link || !body) return null
+    const c = card.getBoundingClientRect(), l = link.getBoundingClientRect(), b = body.getBoundingClientRect()
+    return {
+      inside: c.left >= b.left - 1 && c.right <= b.right + 1,
+      linkInside: l.left >= c.left - 1 && l.right <= c.right + 1,
+      overflow: document.querySelector('.sheet').scrollWidth > Math.ceil(b.width) + 1,
+      href: link.getAttribute('href'),
+      target: link.getAttribute('target'),
+    }
+  })
+  ok(`[${tag}] the studio model card fits the sheet`, !!modelFit && modelFit.inside && modelFit.linkInside && !modelFit.overflow, JSON.stringify(modelFit))
+  ok(`[${tag}] the model card link opens the guide in a new tab`,
+    !!modelFit && modelFit.href === 'https://yeonhwa-photo-guide.vercel.app/?utm_source=cat_game&utm_medium=branch' && modelFit.target === '_blank',
+    modelFit ? modelFit.href : '')
+  await page.screenshot({ path: `${prefix}-funnel-branch-${tag.split(' ')[0]}.png` })
+  await page.locator('.sheet-head button').click()
+  await page.waitForTimeout(240)
+
   // 오늘의 미션 알약·시트와 콤보 배지 — 모바일과 같은 UI가 PC·태블릿에서도 뜨는지
   ok(`[${tag}] the mission pill is visible`, await page.getByTestId('mission-pill').isVisible())
   await page.getByTestId('mission-pill').click()

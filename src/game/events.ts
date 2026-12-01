@@ -202,8 +202,8 @@ export const EVENT_TUNING = {
   quizTimeoutSec: 25,
   /** 정답/오답 결과를 보여 주는 시간(초) */
   quizResultSec: 12,
-  /** 긴급 성공/실패 결과를 보여 주는 시간(초) */
-  urgentResultSec: 3,
+  /** 긴급 성공/실패 결과를 보여 주는 시간(초) — 결과 카드의 여권 가이드 링크를 누를 여유 */
+  urgentResultSec: 6,
   /** 이벤트가 퀴즈일 확률 */
   quizChance: 0.55,
 } as const

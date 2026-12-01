@@ -7,6 +7,7 @@ import { bgm } from './game/bgm'
 import { audioConfig, setAudioConfig, unlockAudio } from './game/audio'
 import { missionStatus } from './game/missions'
 import { EVENT_TUNING } from './game/events'
+import { FUNNEL_LABEL, funnelTotals, guideUrl, type FunnelSource } from './game/funnel'
 import MissionPill from './ui/MissionPill'
 import MissionSheet from './ui/MissionSheet'
 import ComboBadge from './ui/ComboBadge'
@@ -61,6 +62,26 @@ const DOCK: { key: Exclude<Panel, null>; label: string }[] = [
   { key: 'shop', label: '상점' },
   { key: 'branch', label: '지점' },
 ]
+
+/**
+ * 연화사진관 여권 가이드로 가는 조용한 링크 — 새 창으로 열리고, 누른 횟수만 이 기기에 남긴다.
+ * 퀴즈·긴급 손님 결과 카드 하단과 지점·도감 패널에서만 쓴다(강제 이동·팝업 없음).
+ */
+function GuideLink({ source, className = '', label }: { source: FunnelSource; className?: string; label?: string }) {
+  return (
+    <a
+      className={`funnel-link ${className}`.trim()}
+      href={guideUrl(source)}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid={`funnel-${source}`}
+      data-utm={`utm_source=cat_game&utm_medium=${source}`}
+      onClick={() => game.funnelClick(source)}
+    >
+      {label ?? FUNNEL_LABEL[source]}
+    </a>
+  )
+}
 
 function CatFace({ sp, role, size = 56, locked = false }: { sp: Species; role?: 'recep' | 'shooter' | 'retouch' | 'print' | 'golden'; size?: number; locked?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -222,6 +243,7 @@ export default function App() {
   const perShot = Math.round(3 * game.mult)
   const topProduct = Object.entries(s.shop).sort((a, b) => b[1] - a[1])[0]
   const shopClicks = Object.values(s.shop).reduce((a, b) => a + b, 0)
+  const funnel = funnelTotals(s.funnel)
   // 초반 안내: 첫 세 장 전에는 촬영대 위 안내 배지, 그 뒤 업그레이드가 가능해지면 탭 배지
   const showCoach = s.photos < 3
   const nextCosts = TRACKS
@@ -387,6 +409,10 @@ export default function App() {
                       )
                     })}
                   </div>
+                  <div className="model-badge" data-testid="model-badge">
+                    <span>🐾 이 게임의 실제 모델 · 일산 대화역 <b>연화사진관</b></span>
+                    <GuideLink source="dex" />
+                  </div>
                 </>
               )}
 
@@ -477,6 +503,9 @@ export default function App() {
                   <div className="testbox">
                     <strong>테스트 집계</strong>
                     <span>총 체험 클릭 {shopClicks}회 · 인기 1위 {topProduct ? SHOP.find((x) => x.id === topProduct[0])?.name : '아직 없음'}</span>
+                    <span data-testid="funnel-clicks">
+                      여권 가이드로 나간 클릭 {funnel.total}회 (퀴즈 {funnel.quiz} · 긴급 {funnel.urgent} · 지점 {funnel.branch} · 도감 {funnel.dex})
+                    </span>
                     <em>실제 결제 0원 · 데이터는 이 브라우저에만 저장됩니다.</em>
                   </div>
                 </>
@@ -511,6 +540,13 @@ export default function App() {
                         </div>
                       )
                     })}
+                  </div>
+                  <div className="model-card" data-testid="model-card">
+                    <span className="model-tag">본점 모델</span>
+                    <strong>🐾 이 게임의 실제 모델: 일산 대화역 연화사진관</strong>
+                    <p>여권·증명사진은 1:1 보정으로 마무리합니다. 규격은 그대로 두고 조명과 잡티만 손보는 방식이라냥.</p>
+                    <GuideLink source="branch" />
+                    <em className="model-count" data-testid="funnel-branch-count">이 기기에서 {funnel.branch}번 다녀갔사옵니다</em>
                   </div>
                   <div className="stats">
                     <div><small>누적 촬영</small><strong>{game.fmt(s.photos)}장</strong></div>
@@ -631,6 +667,7 @@ export default function App() {
                   <button className="buy wide" data-testid="quiz-next" onClick={() => game.events.dismiss()}>
                     확인 · 다음 손님 맞기
                   </button>
+                  <GuideLink source="quiz" />
                 </div>
               ) : (
                 <>
@@ -672,6 +709,7 @@ export default function App() {
                       ? o.cheer + ` · 피버 ${EVENT_TUNING.urgentFeverCutMs / 1000}초 단축`
                       : `${o.taps}번 중 ${cur.result.taps}번 두드렸다냥`}
                   </p>
+                  <GuideLink source="urgent" />
                 </div>
               ) : (
                 <>

@@ -1143,3 +1143,82 @@ button { font-family: inherit; }
   text-align: center;
   color: var(--ink-soft);
 }
+
+/* ---------------------------------------- 연화사진관 유입 연결 (4단계) */
+/* 결과 카드 하단·지점 카드·도감 하단의 조용한 링크. 새 창으로 나가고 게임은 그대로. */
+
+.funnel-link {
+  display: block;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1.5px dashed rgba(228, 118, 47, 0.42);
+  background: #fffaf2;
+  color: #a8562a;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  text-decoration: none;
+  word-break: keep-all;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.funnel-link:active { transform: scale(0.98); }
+.funnel-link:hover { background: #fff1e2; border-color: rgba(228, 118, 47, 0.6); }
+
+/* 지점 패널 — 본점 모델 안내 카드 */
+.model-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 11px 12px 10px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(228, 118, 47, 0.28);
+  background: linear-gradient(155deg, #fffaf2, #ffefdf);
+}
+
+.model-card .model-tag {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: #ffe9d9;
+  color: #b35a2b;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.model-card strong { font-size: 11.5px; font-weight: 800; line-height: 1.4; word-break: keep-all; }
+.model-card p { margin: 1px 0 0; font-size: 9.5px; line-height: 1.5; color: var(--ink-soft); word-break: keep-all; }
+.model-card .funnel-link { margin-top: 6px; }
+
+.model-count {
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 8.5px;
+  text-align: center;
+  color: #b39a83;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 도감 하단 — 한 줄 배지 */
+.model-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: #fffaf1;
+}
+
+.model-badge > span { flex: 1 1 auto; min-width: 0; font-size: 9.5px; line-height: 1.45; color: var(--ink-soft); word-break: keep-all; }
+.model-badge > span b { color: var(--ink); font-weight: 800; }
+.model-badge .funnel-link { flex: 0 0 auto; margin: 0; padding: 5px 9px; font-size: 9px; border-style: solid; white-space: nowrap; }
+
+/* 결과 카드 안에서는 배경이 이미 있어 테두리만 남긴다 */
+.evt-result .funnel-link { background: rgba(255, 255, 255, 0.72); }

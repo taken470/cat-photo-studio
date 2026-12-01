@@ -206,6 +206,12 @@ const dexCards = await page.locator('.dex-card').count()
 const dexGot = await page.locator('.dex-card.got').count()
 ok('the dex lists all 12 species', dexCards === 12, 'cards=' + dexCards)
 ok('caught species are marked', dexGot >= 1, 'got=' + dexGot)
+// 4단계 — 도감 하단의 본점 모델 배지
+const modelBadge = page.locator('[data-testid="model-badge"]')
+ok('the dex footer names the real studio', (await modelBadge.isVisible()) && /일산 대화역/.test(await modelBadge.innerText()), (await modelBadge.innerText()).replace(/\n/g, ' / '))
+ok('the dex badge links to the passport guide with UTM',
+  (await page.locator('[data-testid="funnel-dex"]').getAttribute('href')) === 'https://yeonhwa-photo-guide.vercel.app/?utm_source=cat_game&utm_medium=dex',
+  await page.locator('[data-testid="funnel-dex"]').getAttribute('href'))
 await closeSheet()
 
 // ---- shop ----------------------------------------------------------------
@@ -219,6 +225,9 @@ const s4 = await st()
 ok('shop item activates a trial', s4.shopOwned.pass === true, JSON.stringify(s4.shop))
 ok('the test-version notice is shown', /테스트 버전/.test(toastText || ''), toastText || '')
 ok('shop clicks are counted locally', (s4.shop.pass || 0) >= 1, JSON.stringify(s4.shop))
+// 4단계 — 상점 클릭 집계 옆에 여권 가이드 유입 클릭 집계가 나란히 보인다
+const funnelTally = await page.locator('[data-testid="funnel-clicks"]').innerText()
+ok('the passport-guide click tally sits beside the shop tally', /여권 가이드로 나간 클릭 \d+회/.test(funnelTally) && (await page.locator('.testbox').innerText()).includes('총 체험 클릭'), funnelTally)
 await closeSheet()
 
 // ---- audio ---------------------------------------------------------------
@@ -394,6 +403,13 @@ await page.getByTestId('dock-branch').click()
 await page.waitForTimeout(400)
 await page.screenshot({ path: `${prefix}-branch.png` })
 ok('the branch sheet shows the current store', await page.locator('.branch-now').isVisible())
+// 4단계 — 지점 패널의 본점 모델 카드
+const modelCard = page.locator('[data-testid="model-card"]')
+ok('the branch sheet introduces the real studio behind the game', (await modelCard.isVisible()) && /이 게임의 실제 모델: 일산 대화역 연화사진관/.test(await modelCard.innerText()), (await modelCard.innerText()).split('\n').filter(Boolean).slice(0, 3).join(' / '))
+ok('the branch card links to the guide with UTM',
+  (await page.locator('[data-testid="funnel-branch"]').getAttribute('href')) === 'https://yeonhwa-photo-guide.vercel.app/?utm_source=cat_game&utm_medium=branch',
+  await page.locator('[data-testid="funnel-branch"]').getAttribute('href'))
+ok('the branch card counts this device\'s guide clicks', /이 기기에서 \d+번 다녀갔사옵니다/.test(await page.locator('[data-testid="funnel-branch-count"]').innerText()), await page.locator('[data-testid="funnel-branch-count"]').innerText())
 if (!live) {
   await page.getByRole('button', { name: '사진관 초기화' }).click()
   await page.waitForTimeout(200)

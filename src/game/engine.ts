@@ -3,6 +3,7 @@ import type { Species } from './data'
 import { sfx } from './audio'
 import { bgm } from './bgm'
 import { EventDirector } from './events'
+import { funnelTotals, normalizeFunnel, type FunnelSource } from './funnel'
 import { feverLine, spotLine } from './dialogues'
 import { pickAccessoryForCat, type AccessoryId } from './costumes'
 import {
@@ -47,6 +48,8 @@ export interface SaveState {
   missions: MissionSave
   /** 여권 퀴즈 정답/오답 수 · 긴급 손님 응대 성공 수 (events.ts) */
   quiz: { correct: number; wrong: number; urgent: number }
+  /** 연화사진관 여권 가이드로 나간 클릭 수 — 자리별 (funnel.ts, 상점 클릭 집계와 같은 저장소) */
+  funnel: Record<FunnelSource, number>
 }
 
 export function defaultState(): SaveState {
@@ -74,6 +77,7 @@ export function defaultState(): SaveState {
     tutorial: {},
     missions: createMissionSave(1),
     quiz: { correct: 0, wrong: 0, urgent: 0 },
+    funnel: normalizeFunnel(null),
   }
 }
 
@@ -106,6 +110,7 @@ export function loadState(): SaveState {
       wrong: Math.max(0, Number(parsed.quiz && parsed.quiz.wrong) || 0),
       urgent: Math.max(0, Number(parsed.quiz && parsed.quiz.urgent) || 0),
     }
+    s.funnel = normalizeFunnel(parsed.funnel)
     return s
   } catch {
     return defaultState()
@@ -757,6 +762,23 @@ export class Game {
     return true
   }
 
+  /**
+   * 연화사진관 여권 가이드 링크 클릭 집계 (4단계 유입 연결)
+   * 새 창으로 나가기 전에 이 기기에만 세어 둔다. 저장은 상점 클릭 집계와 같은 localStorage.
+   * 돌려주는 값은 자리별·전체 클릭 수 — 화면에 바로 보여 주기 위해서다.
+   */
+  funnelClick(source: FunnelSource) {
+    this.state.funnel[source] = Math.max(0, Number(this.state.funnel[source]) || 0) + 1
+    this.dirty = true
+    this.saveNow()
+    return funnelTotals(this.state.funnel)
+  }
+
+  /** 자리별 유입 클릭 수 합계 */
+  get funnelClicks() {
+    return funnelTotals(this.state.funnel)
+  }
+
   shopClick(id: string) {
     const item = SHOP.find((i) => i.id === id)
     if (!item) return
@@ -807,7 +829,10 @@ export class Game {
   }
 
   reset() {
+    // 링크 클릭 수는 게임 진행이 아니라 이 기기의 기록이라 초기화해도 남긴다
+    const keptFunnel = normalizeFunnel(this.state.funnel)
     this.state = defaultState()
+    this.state.funnel = keptFunnel
     this.cats = []
     this.particles = []
     this.floats = []

@@ -19,6 +19,7 @@
 - **오늘의 사진관 미션**: 도크 위 왼쪽 `🎯 미션 n/3` 알약을 누르면 오늘의 미션 세 개(사진 찍기·피버·업그레이드·새 손님·콤보·수익)가 열립니다. 달성하면 `보상 받기`로 코인을 받고, 세 개를 모두 받으면 새 세트가 바로 도착합니다. 진행도는 저장되고 날짜가 바뀌면 새 세트가 열립니다.
 - **연속 탭 콤보**: 1.6초 안에 이어 찍으면 `🔥 N COMBO!` 배지가 뜨고 셔터 음이 반음씩 올라갑니다. 5콤보마다 이번 촬영값의 20%(10콤보부터 50%)를 보너스 코인으로 더 줍니다.
 - **여권사진 미니 퀴즈 · 긴급 손님**: 첫 세 장을 찍으면 45~75초 간격으로 이벤트가 열립니다. 외교부 규정 기준 여권사진 O/X·3지선다 15문항(정답 보너스 + 피버 쿨다운 단축, 오답에도 규정·현장 팁)과, 10초 안에 스툴을 두드려야 하는 긴급 손님 4종(급행 여권·비자 인터뷰·온라인 재발급·단체 촬영)이 있습니다.
+- **연화사진관 유입 연결**: 퀴즈·긴급 손님 결과 카드 하단에 `📸 진짜 여권사진 규격 보러가기 · 일산 연화사진관` 링크가, 지점 패널에 `🐾 이 게임의 실제 모델: 일산 대화역 연화사진관` 카드가, 도감 하단에 한 줄 배지가 조용히 붙습니다. 누르면 새 창에서 여권·비자 규격 가이드(`yeonhwa-photo-guide.vercel.app`)가 열리고, 누른 횟수는 자리별로 이 기기에만 쌓여 상점 테스트 집계 옆에 함께 보입니다(`utm_source=cat_game&utm_medium=quiz|urgent|branch|dex`). 강제 이동·팝업·결제는 없습니다.
 - **12월 겨울 스튜디오**: 손님 40%가 나비넥타이·리본·안경·베레모를 착용하고, 12월에는 산타모자·목도리가 우선입니다. 벽면 미니 리스·문 옆 미니 트리·은은한 눈송이가 함께 내립니다.
 - **촬영 순간의 귀여움**: 찰칵 하면 손님 볼이 발그레 물들고 하트가 팡팡 터지며 머리 둘레에 반짝 링이 퍼집니다. 인화기에서는 방금 찍은 사진이 톡 튀어나옵니다.
 - **소리**: 82BPM 힐링 BGM이 지점 단계에 따라 악기를 늘려 가고(1호점→4호점), 피버 타임에는 96BPM으로 달립니다. 셔터는 연속으로 찍을수록 반음씩 올라가고, 손님을 맞는 딩동·보정 스와이프·인화기 모터·골골송까지 효과음 15종. 20초 조용하면 볼륨이 스르르 줄고 다시 만지면 돌아옵니다. 오디오 파일 0개, 전부 Web Audio로 그 자리에서 합성합니다(지점 탭에서 볼륨·BGM·효과음 설정).
@@ -42,17 +43,20 @@ npm run preview  # 빌드 미리보기
 npm run build
 npx tsc --noEmit                       # 타입 검사(build 스크립트에는 없음)
 npx vite preview --port 4173 &          # 검사용 로컬 서버
-node scripts/check.mjs http://127.0.0.1:4173/          # 모바일 77개 항목
-node scripts/check-desktop.mjs http://127.0.0.1:4173/  # PC·태블릿 49개 항목
+node scripts/check.mjs http://127.0.0.1:4173/          # 모바일 83개 항목
+node scripts/check-desktop.mjs http://127.0.0.1:4173/  # PC·태블릿 53개 항목
 node scripts/audio-check.mjs                          # 오디오 25개 항목(dist를 직접 서빙)
-node scripts/events-check.mjs                         # 퀴즈·긴급 손님·말풍선 45개 항목(dist를 직접 서빙)
+node scripts/events-check.mjs                         # 퀴즈·긴급 손님·말풍선 48개 항목(dist를 직접 서빙)
+node scripts/funnel-check.mjs                         # 연화사진관 유입 링크·UTM·클릭 집계 37개 항목(dist를 직접 서빙)
 ```
 
 Playwright(chromium)와 빌드 산출물(`dist`)이 필요합니다.
+funnel-check는 바깥 사이트를 실제로 열지 않고 라우트를 가로채 stub으로 받습니다.
 
 ## 배포
 
 Vite 정적 빌드를 Vercel Hobby(무료)에 올립니다. 유료 API·DB·결제 연동은 없습니다.
+라이브: https://cat-photo-studio.vercel.app
 
 ## 개발 메모
 
@@ -62,11 +66,13 @@ Vite 정적 빌드를 Vercel Hobby(무료)에 올립니다. 유료 API·DB·결�
 - `src/game/audio.ts` — Web Audio 신스(기존 셔터·코인·냥·레벨업 등 9종 + 손님 딩동·보정·인화·골골송·콤보 셔터·예열 6종)와 볼륨·BGM·효과음 설정
 - `src/game/missions.ts` — 오늘의 미션 규칙(세트 뽑기·진행도·보상·날짜 갱신). 화면은 `src/ui/MissionPill.tsx`·`MissionSheet.tsx`·`ComboBadge.tsx`
 - `src/game/events.ts` — 여권사진 미니 퀴즈 15문항 · 긴급 손님 4종 이벤트 디렉터
+- `src/game/funnel.ts` — 연화사진관 여권 가이드 링크(자리별 UTM·클릭 집계). 화면은 `App.tsx`의 `GuideLink`
 - `src/game/dialogues.ts` — 고양이 12품종 × 6단계 말풍선 대사 322줄(중복 회피 픽커)
 - `src/game/costumes.ts` — 손님 소품 7종(나비넥타이·리본·안경·베레모·산타모자·목도리)과 겨울 리스·미니 트리·눈송이 벡터 드로잉
 - `src/game/bgm.ts` — 82BPM 4코드 힐링 루프. 지점 단계별 편성·피버 변주·20초 무입력 소프트 슬립·lookahead 스케줄러
-- `scripts/check.mjs` — Playwright 모바일(390×844) 전수 검증 스크립트(48개 항목: 조작·탭 좌표·업그레이드·도감·상점·피버·초반 안내·셔터 예열·오프라인 보상·저장)
-- `scripts/check-desktop.mjs` — PC(1280×800)·태블릿(820×1180) 검증 스크립트(43개 항목: 도크 5탭과 백지 버그 재발 방지, 캔버스 채색, 클릭 촬영, 탭 좌표 일치). 탭 좌표 항목은 캔버스 `ctx`에 실제로 남은 변환(`getTransform`)을 읽어 기대값을 만들므로 화면 기준이 바뀌어도 변환 불일치만 잡아냅니다.
-- `scripts/events-check.mjs` — 퀴즈·긴급 손님·말풍선 검증(45개 항목: 정답/오답 보상·피버 단축·제한 시간·기록 저장·품종별 대사). 먼저 `npm run build` 후 실행.
-- `scripts/audio-check.mjs` — 오디오 런타임 검증(23개 항목: AudioContext 잠금 해제·BGM 스케줄링·설정 저장/복원·소프트 슬립·효과음 15종·출력 레벨). 먼저 `npm run build` 후 `node scripts/audio-check.mjs`.
+- `scripts/check.mjs` — Playwright 모바일(390×844) 전수 검증 스크립트(83개 항목: 조작·탭 좌표·업그레이드·도감·상점·피버·초반 안내·셔터 예열·오프라인 보상·저장)
+- `scripts/check-desktop.mjs` — PC(1280×800)·태블릿(820×1180) 검증 스크립트(53개 항목: 도크 5탭과 백지 버그 재발 방지, 캔버스 채색, 클릭 촬영, 탭 좌표 일치). 탭 좌표 항목은 캔버스 `ctx`에 실제로 남은 변환(`getTransform`)을 읽어 기대값을 만들므로 화면 기준이 바뀌어도 변환 불일치만 잡아냅니다.
+- `scripts/events-check.mjs` — 퀴즈·긴급 손님·말풍선 검증(48개 항목: 정답/오답 보상·피버 단축·제한 시간·기록 저장·품종별 대사). 먼저 `npm run build` 후 실행.
+- `scripts/funnel-check.mjs` — 연화사진관 유입 연결 검증(37개 항목: 지점 카드·도감 배지·퀴즈/긴급 결과 링크의 URL·UTM·새 창, 자리별 클릭 집계·저장·초기화 유지). 바깥 사이트는 라우트 stub으로 대신받아 실제 요청을 만들지 않습니다.
+- `scripts/audio-check.mjs` — 오디오 런타임 검증(25개 항목: AudioContext 잠금 해제·BGM 스케줄링·설정 저장/복원·소프트 슬립·효과음 15종·출력 레벨). 먼저 `npm run build` 후 `node scripts/audio-check.mjs`.
 - 탭 좌표는 `scene.ts`의 `sceneView()`·`toScenePoint()` 한 곳에서만 계산합니다. 렌더러와 입력이 같은 함수를 쓰므로 화면 배율이 달라도 스파클·셔터 예열이 탭한 자리에 찍힙니다.
