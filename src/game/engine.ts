@@ -241,7 +241,7 @@ export class Game {
 
   private routeFromDoor(slot: number): Waypoint[] {
     const q = queueSlot(slot)
-    return [{ x: 46, y: 292 }, { x: 150, y: 306 }, { x: 168, y: 412 }, { x: q.x, y: q.y }]
+    return [{ x: 46, y: 292 }, { x: 132, y: 306 }, { x: 150, y: 400 }, { x: 168, y: 478 }, { x: q.x, y: q.y }]
   }
 
   get mult() {

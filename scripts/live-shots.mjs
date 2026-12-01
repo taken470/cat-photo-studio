@@ -25,11 +25,15 @@ const waitSeated = async (ms = 12000) => {
 }
 
 // 1) first play: a busy queue, a customer on the stool, the flash of a shot
-await page.waitForTimeout(6500)
+await page.addStyleTag({ content: '.toasts{display:none!important}' })
+for (let i = 0; i < 8; i++) {
+  await page.mouse.click(196, 430)
+  await page.waitForTimeout(260)
+}
+await page.waitForTimeout(6000)
 await waitSeated(15000)
-await page.mouse.click(196, 430)
-await page.waitForTimeout(110)
-await page.screenshot({ path: '/workspace/downloads/cat-studio-live-1.png' })
+await page.waitForTimeout(400)
+await page.screenshot({ path: '/workspace/downloads/preview-check-c.png' })
 await page.waitForTimeout(1200)
 
 // 2) fully upgraded studio during fever time
@@ -51,16 +55,15 @@ await page.evaluate(() => {
   g.startFever()
 })
 await page.waitForTimeout(7000)
-await page.addStyleTag({ content: '.toasts{display:none!important}' })
-await page.mouse.click(196, 430)
-await page.waitForTimeout(120)
-await page.screenshot({ path: '/workspace/downloads/cat-studio-live-2.png' })
+await waitSeated(12000)
+await page.waitForTimeout(500)
+await page.screenshot({ path: '/workspace/downloads/preview-check-d.png' })
 
 // 3) dex on the live build
 await page.waitForTimeout(1500)
 await page.getByTestId('dock-dex').click()
 await page.waitForTimeout(700)
-await page.screenshot({ path: '/workspace/downloads/cat-studio-live-3.png' })
+await page.screenshot({ path: '/workspace/downloads/preview-check-e.png' })
 
 const info = await page.evaluate(() => ({
   coins: document.querySelector('[data-testid="coins"]')?.textContent,
